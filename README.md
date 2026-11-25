@@ -1,3 +1,5 @@
+<img src="Lost Silver R36 Horror Banner.png" width="1672" height="941">
+
 # Pokémon: Re:Lost Silver — R36S / ArkOS (aarch64) port
 
 A from-scratch GameMaker Studio 2.3 bytecode runner for `data.win` (no extraction step, no SDL_mixer; SDL2 + libbz2 only).
