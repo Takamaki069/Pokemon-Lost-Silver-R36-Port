@@ -1,0 +1,2 @@
+#include "rt.h"
+int aud_play(int s,int l,double g){return 0;} void aud_stop(int h,int s){} double aud_pos(int h){return 0;} void aud_setpos(int h,double t){} void aud_gain(int h,double g){} int aud_isplaying(int h){return 0;}

@@ -1,0 +1,161 @@
+/* ---- runtime part 4: built-in functions, ds_*, API ---- */
+#define A0 (n>0?a[0]:U())
+#define BF(nm) static V bf_##nm(V*a,int n)
+static double an(V*a,int n,int i){ return i<n? num(a[i]):0; }
+typedef struct { int used,type; V*v,*w; int n,cap,head; } DSx; static DSx dsl[512];
+static int ds_new(int type){ for(int i=0;i<512;i++) if(!dsl[i].used){ memset(&dsl[i],0,sizeof(DSx)); dsl[i].used=1; dsl[i].type=type; return i; } return 0; }
+static void ds_push(DSx*d,V v,V w){ if(d->n==d->cap){ d->cap=d->cap?d->cap*2:16; d->v=realloc(d->v,d->cap*sizeof(V)); d->w=realloc(d->w,d->cap*sizeof(V)); }
+  memset(&d->v[d->n],0,sizeof(V)); memset(&d->w[d->n],0,sizeof(V)); slot_set(&d->v[d->n],v); slot_set(&d->w[d->n],w); d->n++; }
+static DSx* DSget(V v){ int i=(int)num(v); if(i<0||i>=512||!dsl[i].used) return NULL; return &dsl[i]; }
+static int vequal(V a,V b){ if(a.t!=b.t) return 0; if(a.t==T_S) return !strcmp(a.s,b.s); return a.d==b.d; }
+BF(string){ if(n<1) return SV(""); return SV(vstr(a[0])); }
+BF(string_length){ return R(n? strlen(vstr(a[0])):0); }
+BF(string_copy){ const char*s=vstr(A0); int i=(int)an(a,n,1),c=(int)an(a,n,2),L=strlen(s); if(i<1)i=1; if(i>L||c<=0) return SV(""); if(i-1+c>L) c=L-(i-1); return SV(tmpsn(s+i-1,c)); }
+BF(string_delete){ const char*s=vstr(A0); int i=(int)an(a,n,1),c=(int)an(a,n,2),L=strlen(s); if(i<1||i>L||c<=0) return SV(s); if(i-1+c>L)c=L-(i-1); char*r=malloc(L+1); memcpy(r,s,i-1); strcpy(r+i-1,s+i-1+c); zpush(r); return SV(r); }
+BF(string_pos){ const char*sub=vstr(A0),*s=vstr(n>1?a[1]:U()); const char*p=strstr(s,sub); return R(p&&*sub? p-s+1:0); }
+BF(string_count){ const char*sub=vstr(A0),*s=vstr(n>1?a[1]:U()); int c=0,l=strlen(sub); if(!l) return R(0); for(const char*p=s;(p=strstr(p,sub));p+=l) c++; return R(c); }
+BF(floor){ return R(floor(an(a,n,0))); } BF(ceil){ return R(ceil(an(a,n,0))); } BF(sqrt){ return R(sqrt(an(a,n,0))); } BF(power){ return R(pow(an(a,n,0),an(a,n,1))); }
+static uint64_t rs=88172645463325252ULL; static double rnd(void){ rs^=rs<<13; rs^=rs>>7; rs^=rs<<17; return (rs>>11)*(1.0/9007199254740992.0); }
+BF(random){ return R(rnd()*an(a,n,0)); } BF(random_range){ double x=an(a,n,0),y=an(a,n,1); return R(x+rnd()*(y-x)); }
+BF(choose){ if(n<1) return U(); return a[(int)(rnd()*n)%n]; }
+BF(make_color_rgb){ return R((int)an(a,n,0)|((int)an(a,n,1)<<8)|((int)an(a,n,2)<<16)); }
+BF(array_create){ Arr*ar=arr_new((int)an(a,n,0)); if(n>1) for(int i=0;i<ar->n;i++) slot_set(&ar->v[i],a[1]); V v; v.t=T_A; v.sz=16; v.a=ar; return v; }
+BF(array_length_1d){ return R(n&&a[0].t==T_A? a[0].a->n:0); }
+BF(date_current_datetime){ time_t t=time(0); struct tm*tm=localtime(&t); return R(25569.0+(double)(t+tm->tm_gmtoff)/86400.0); }
+BF(date_get_hour){ double d=an(a,n,0); return R((int)floor((d-floor(d))*24+1e-6)); }
+BF(date_get_minute){ double d=an(a,n,0); double h=(d-floor(d))*24; return R((int)floor((h-floor(h+1e-6))*60+1e-6)); }
+BF(date_get_weekday){ double d=an(a,n,0); return R(((int)floor(d)+6)%7); }
+/* draw */
+BF(draw_set_color){ draw_col=(uint32_t)an(a,n,0)&0xFFFFFF; return U(); } BF(draw_set_alpha){ draw_alpha=an(a,n,0); return U(); }
+BF(draw_set_font){ draw_font=(int)an(a,n,0); return U(); } BF(draw_set_halign){ draw_halign=(int)an(a,n,0); return U(); }
+BF(font_add_sprite){ if(nfonts>=16) return R(0); fonts[nfonts].spr=(int)an(a,n,0); fonts[nfonts].first=(int)an(a,n,1); fonts[nfonts].sep=(int)an(a,n,3); return R(nfonts++); }
+BF(draw_rectangle){ fill_rect(an(a,n,0),an(a,n,1),an(a,n,2)-(n>4&&an(a,n,4)?0:0),an(a,n,3),(int)an(a,n,4)); return U(); }
+static int subimg(Inst*in,double s){ return s<0? (in?(int)floor(in->ii):0) : (int)floor(s); }
+BF(draw_sprite){ Sprite*s=spr_of((int)an(a,n,0)); if(s) draw_img(s,subimg(g_self,an(a,n,1)),an(a,n,2),an(a,n,3),1,1,0,0xFFFFFF,draw_alpha,0,0,s->w,s->h,s->ox,s->oy); return U(); }
+BF(draw_sprite_ext){ Sprite*s=spr_of((int)an(a,n,0)); if(s) draw_img(s,subimg(g_self,an(a,n,1)),an(a,n,2),an(a,n,3),an(a,n,4),an(a,n,5),an(a,n,6),(uint32_t)an(a,n,7)&0xFFFFFF,an(a,n,8),0,0,s->w,s->h,s->ox,s->oy); return U(); }
+BF(draw_sprite_part){ Sprite*s=spr_of((int)an(a,n,0)); int l=an(a,n,2),t=an(a,n,3),w=an(a,n,4),h=an(a,n,5); if(s) draw_img(s,subimg(g_self,an(a,n,1)),an(a,n,6),an(a,n,7),1,1,0,0xFFFFFF,draw_alpha,l,t,w,h,l,t); return U(); }
+BF(draw_sprite_part_ext){ Sprite*s=spr_of((int)an(a,n,0)); int l=an(a,n,2),t=an(a,n,3),w=an(a,n,4),h=an(a,n,5); if(s) draw_img(s,subimg(g_self,an(a,n,1)),an(a,n,6),an(a,n,7),an(a,n,8),an(a,n,9),0,(uint32_t)an(a,n,10)&0xFFFFFF,an(a,n,11),l,t,w,h,l,t); return U(); }
+BF(draw_self){ Inst*in=g_self; Sprite*s=in?spr_of(in->spr):NULL; if(s) draw_img(s,(int)floor(in->ii),in->x,in->y,in->xs,in->ys,in->ang,in->blend,in->alpha,0,0,s->w,s->h,s->ox,s->oy); return U(); }
+BF(draw_text){ draw_str(an(a,n,0),an(a,n,1),vstr(n>2?a[2]:U()),0,0); return U(); }
+BF(draw_text_ext){ draw_str(an(a,n,0),an(a,n,1),vstr(n>2?a[2]:U()),(int)an(a,n,4),(int)an(a,n,3)); return U(); }
+BF(shader_set){ cur_shader=(int)an(a,n,0); return U(); } BF(shader_reset){ cur_shader=-1; return U(); }
+BF(shader_get_uniform){ return R(1); } BF(shader_get_sampler_index){ return R(1); }
+BF(shader_set_uniform_f){ shader_vo=an(a,n,1); return U(); }
+BF(texture_set_stage){ clut_spr=(int)an(a,n,1); return U(); } BF(sprite_get_texture){ return R(an(a,n,0)); }
+BF(gpu_set_texfilter_ext){ return U(); }
+BF(sprite_get_width){ Sprite*s=spr_of((int)an(a,n,0)); return R(s?s->w:0); } BF(sprite_get_height){ Sprite*s=spr_of((int)an(a,n,0)); return R(s?s->h:0); }
+BF(sprite_get_number){ Sprite*s=spr_of((int)an(a,n,0)); return R(s?s->nfr:0); }
+BF(surface_get_width){ return R(FBW); } BF(surface_get_height){ return R(FBH); }
+static int spr_cap=0;
+BF(sprite_create_from_surface){ int x=an(a,n,1),y=an(a,n,2),w=an(a,n,3),h=an(a,n,4); if(w<=0||h<=0) return R(-1);
+  if(spr_cap==0){ W.spr=realloc(W.spr,sizeof(Sprite)*(W.nspr+256)); spr_cap=256; } if(spr_cap<=0) return R(-1);
+  Sprite*s=&W.spr[W.nspr]; memset(s,0,sizeof *s); s->name="runtime"; s->w=w; s->h=h; s->mr=w-1; s->mb=h-1; s->ox=an(a,n,7); s->oy=an(a,n,8); s->nfr=1; s->speed=1;
+  s->own=malloc(sizeof(uint32_t*)); s->own[0]=malloc(w*h*4);
+  for(int j=0;j<h;j++) for(int i=0;i<w;i++){ int sx=x+i,sy=y+j; uint32_t c=(sx>=0&&sy>=0&&sx<FBW&&sy<FBH)?prevfb[sy*FBW+sx]|0xFF000000:0; s->own[0][j*w+i]=c; }
+  spr_cap--; return R(W.nspr++); }
+BF(view_get_camera){ return R(an(a,n,0)); } BF(view_get_xport){ return R(0); } BF(view_get_yport){ return R(0); }
+BF(camera_get_view_x){ return R(cam_x); } BF(camera_get_view_y){ return R(cam_y); }
+BF(camera_set_view_pos){ cam_x=an(a,n,1); cam_y=an(a,n,2); return U(); }
+BF(keyboard_check){ int k=(int)an(a,n,0); if(k==1){ for(int i=1;i<256;i++) if(keyst[i]) return R(1); return R(0);} return R(k>=0&&k<256&&keyst[k]); }
+BF(room_goto){ if(getenv("LS_TRACE")) fprintf(stderr,"room_goto(%g) from %s\n",an(a,n,0),cur_cn); pending_room=(int)an(a,n,0); return U(); } BF(room_restart){ pending_room=cur_room; return U(); }
+BF(game_end){ rt_quit=1; return U(); } BF(show_message){ fprintf(stderr,"[show_message] %s\n",vstr(A0)); return U(); }
+BF(layer_set_visible){ Room*r=&W.room[cur_room]; int id=-1; if(n&&a[0].t==T_S){ for(int k=0;k<r->nlayers;k++) if(!strcmp(r->layers[k].name,a[0].s)) id=k; } else for(int k=0;k<r->nlayers;k++) if(r->layers[k].id==(int)an(a,n,0)) id=k;
+  if(id>=0&&id<128) layervis[id]=an(a,n,1)>0.5; return U(); }
+BF(instance_create_layer){ int obj=(int)an(a,n,3); if(obj<0||obj>=W.nobj) return R(-4); Room*r=&W.room[cur_room]; int depth=0;
+  if(n>2){ for(int k=0;k<r->nlayers;k++) if((a[2].t==T_S&&!strcmp(r->layers[k].name,a[2].s))||(a[2].t==T_R&&r->layers[k].id==(int)a[2].d)) depth=r->layers[k].depth; }
+  Inst*in=inst_new(an(a,n,0),an(a,n,1),obj,0,depth); Inst*sv=g_self; (void)sv; run_event(in,0,0); return R(in->id); }
+BF(instance_destroy){ if(getenv("LS_TRACE")) fprintf(stderr,"instance_destroy in %s n=%d self=%s arg=%g\n",cur_cn,n,g_self&&g_self->obj>=0?W.obj[g_self->obj].name:"?",n?num(a[0]):0); if(n==0){ if(g_self) inst_destroy(g_self); } else { Inst*l[4096]; int k=resolve(num(a[0]),l,4096); for(int i=0;i<k;i++) inst_destroy(l[i]); } return U(); }
+BF(instance_exists){ Inst*l[1]; return R(resolve(an(a,n,0),l,1)>0); }
+BF(instance_deactivate_object){ Inst*l[4096]; int k=resolve(an(a,n,0),l,4096); for(int i=0;i<k;i++) if(l[i]!=g_self) l[i]->active=0; return U(); }
+BF(instance_activate_region){ double x=an(a,n,0),y=an(a,n,1),w=an(a,n,2),h=an(a,n,3); int inside=an(a,n,4)>0.5;
+  for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(!in->alive||in->active) continue; double l,t,r,b; inst_bbox(in,in->x,in->y,&l,&t,&r,&b);
+    int ov=(l<x+w&&r>x&&t<y+h&&b>y)||(l==r&&in->x>=x&&in->x<x+w&&in->y>=y&&in->y<y+h); if(ov==inside) in->active=1; } return U(); }
+BF(place_snapped){ double hs=an(a,n,0),vs=an(a,n,1); Inst*in=g_self; if(!in) return R(0); return R((hs<=0||fmod(in->x,hs)==0)&&(vs<=0||fmod(in->y,vs)==0)); }
+BF(place_meeting){ Inst*in=g_self; if(!in) return R(0); double x=an(a,n,0),y=an(a,n,1); int tgt=(int)an(a,n,2); double l1,t1,r1,b1; inst_bbox(in,x,y,&l1,&t1,&r1,&b1);
+  for(int j=0;j<ninst;j++){ Inst*b=insts[j]; if(b==in||!b->alive||!b->active) continue; if(!(tgt==-3||obj_is(b->obj,tgt)||(tgt>=100000&&b->id==tgt))) continue;
+    double l2,t2,r2,b2; inst_bbox(b,b->x,b->y,&l2,&t2,&r2,&b2); if(l1<r2&&r1>l2&&t1<b2&&b1>t2) return R(1); } return R(0); }
+BF(event_user){ if(g_self) run_event(g_self,7,10+(int)an(a,n,0)); return U(); }
+BF(event_inherited){ Frame*f=g_frame; if(!f||f->evobj<0||!g_self) return U(); int par=W.obj[f->evobj].parent; if(par<0) return U(); int fo; int c=find_event(par,f->evtype,f->evsub,&fo); if(c>=0) vm_run(c,g_self,g_other,NULL,0,fo,f->evtype,f->evsub); return U(); }
+BF(method){ return n>1? a[1]:U(); }
+BF(AtOther){ return R(-2); }
+BF(audio_play_sound){ return R(aud_play((int)an(a,n,0),an(a,n,2)>0.5,1.0)); }
+BF(audio_stop_sound){ int h=(int)an(a,n,0); aud_stop(h,h<W.nsnd&&h>=0?1:0); return U(); }
+BF(audio_sound_get_track_position){ return R(aud_pos((int)an(a,n,0))); }
+BF(audio_sound_set_track_position){ aud_setpos((int)an(a,n,0),an(a,n,1)); return U(); }
+/* ds */
+BF(ds_list_create){ return R(ds_new(1)); } BF(ds_map_create){ return R(ds_new(2)); } BF(ds_queue_create){ return R(ds_new(3)); }
+static V U2(void){ return U(); }
+BF(ds_destroy){ DSx*d=DSget(A0); if(d){ d->used=0; } return U(); }
+BF(ds_list_add){ DSx*d=DSget(A0); if(d) for(int i=1;i<n;i++) ds_push(d,a[i],U2()); return U(); }
+BF(ds_list_size){ DSx*d=DSget(A0); return R(d?d->n:0); }
+BF(ds_list_find_value){ DSx*d=DSget(A0); int i=(int)an(a,n,1); return d&&i>=0&&i<d->n? d->v[i]:U(); }
+BF(ds_list_find_index){ DSx*d=DSget(A0); if(d&&n>1) for(int i=0;i<d->n;i++) if(vequal(d->v[i],a[1])) return R(i); return R(-1); }
+BF(ds_list_delete){ DSx*d=DSget(A0); int i=(int)an(a,n,1); if(d&&i>=0&&i<d->n){ memmove(&d->v[i],&d->v[i+1],(d->n-i-1)*sizeof(V)); d->n--; } return U(); }
+static int vcmp_up(const void*x,const void*y){ const V*a=x,*b=y; if(a->t==T_S&&b->t==T_S) return strcmp(a->s,b->s); double p=num(*a),q=num(*b); return p<q?-1:p>q; }
+static int vcmp_dn(const void*x,const void*y){ return vcmp_up(y,x); }
+BF(ds_list_sort){ DSx*d=DSget(A0); if(d) qsort(d->v,d->n,sizeof(V),an(a,n,1)>0.5?vcmp_up:vcmp_dn); return U(); }
+BF(ds_map_add){ DSx*d=DSget(A0); if(!d||n<3) return U(); for(int i=0;i<d->n;i++) if(vequal(d->v[i],a[1])) return U(); ds_push(d,a[1],a[2]); return U(); }
+BF(ds_map_find_value){ DSx*d=DSget(A0); if(d&&n>1) for(int i=0;i<d->n;i++) if(vequal(d->v[i],a[1])) return d->w[i]; return U(); }
+BF(ds_queue_enqueue){ DSx*d=DSget(A0); if(d) for(int i=1;i<n;i++) ds_push(d,a[i],U2()); return U(); }
+BF(ds_queue_dequeue){ DSx*d=DSget(A0); if(!d||d->head>=d->n) return U(); return d->v[d->head++]; }
+BF(ds_queue_size){ DSx*d=DSget(A0); return R(d?d->n-d->head:0); }
+static struct{const char*nm;BFn f;} regs[]={
+ {"string",bf_string},{"string_length",bf_string_length},{"string_copy",bf_string_copy},{"string_delete",bf_string_delete},{"string_pos",bf_string_pos},{"string_count",bf_string_count},
+ {"floor",bf_floor},{"ceil",bf_ceil},{"sqrt",bf_sqrt},{"power",bf_power},{"random",bf_random},{"random_range",bf_random_range},{"choose",bf_choose},{"make_color_rgb",bf_make_color_rgb},
+ {"array_create",bf_array_create},{"array_length_1d",bf_array_length_1d},{"date_current_datetime",bf_date_current_datetime},{"date_get_hour",bf_date_get_hour},{"date_get_minute",bf_date_get_minute},{"date_get_weekday",bf_date_get_weekday},
+ {"draw_set_color",bf_draw_set_color},{"draw_set_alpha",bf_draw_set_alpha},{"draw_set_font",bf_draw_set_font},{"draw_set_halign",bf_draw_set_halign},{"font_add_sprite",bf_font_add_sprite},
+ {"draw_rectangle",bf_draw_rectangle},{"draw_sprite",bf_draw_sprite},{"draw_sprite_ext",bf_draw_sprite_ext},{"draw_sprite_part",bf_draw_sprite_part},{"draw_sprite_part_ext",bf_draw_sprite_part_ext},
+ {"draw_self",bf_draw_self},{"draw_text",bf_draw_text},{"draw_text_ext",bf_draw_text_ext},{"shader_set",bf_shader_set},{"shader_reset",bf_shader_reset},{"shader_get_uniform",bf_shader_get_uniform},
+ {"shader_get_sampler_index",bf_shader_get_sampler_index},{"shader_set_uniform_f",bf_shader_set_uniform_f},{"texture_set_stage",bf_texture_set_stage},{"sprite_get_texture",bf_sprite_get_texture},
+ {"gpu_set_texfilter_ext",bf_gpu_set_texfilter_ext},{"sprite_get_width",bf_sprite_get_width},{"sprite_get_height",bf_sprite_get_height},{"sprite_get_number",bf_sprite_get_number},
+ {"surface_get_width",bf_surface_get_width},{"surface_get_height",bf_surface_get_height},{"sprite_create_from_surface",bf_sprite_create_from_surface},{"view_get_camera",bf_view_get_camera},
+ {"view_get_xport",bf_view_get_xport},{"view_get_yport",bf_view_get_yport},{"camera_get_view_x",bf_camera_get_view_x},{"camera_get_view_y",bf_camera_get_view_y},{"camera_set_view_pos",bf_camera_set_view_pos},
+ {"keyboard_check",bf_keyboard_check},{"keyboard_check_direct",bf_keyboard_check},{"room_goto",bf_room_goto},{"room_restart",bf_room_restart},{"game_end",bf_game_end},{"show_message",bf_show_message},
+ {"layer_set_visible",bf_layer_set_visible},{"instance_create_layer",bf_instance_create_layer},{"instance_destroy",bf_instance_destroy},{"instance_exists",bf_instance_exists},
+ {"instance_deactivate_object",bf_instance_deactivate_object},{"instance_activate_region",bf_instance_activate_region},{"place_snapped",bf_place_snapped},{"place_meeting",bf_place_meeting},
+ {"event_user",bf_event_user},{"event_inherited",bf_event_inherited},{"method",bf_method},{"@@Other@@",bf_AtOther},{"audio_play_sound",bf_audio_play_sound},{"audio_stop_sound",bf_audio_stop_sound},
+ {"audio_sound_get_track_position",bf_audio_sound_get_track_position},{"audio_sound_set_track_position",bf_audio_sound_set_track_position},
+ {"ds_list_create",bf_ds_list_create},{"ds_map_create",bf_ds_map_create},{"ds_queue_create",bf_ds_queue_create},{"ds_list_destroy",bf_ds_destroy},{"ds_map_destroy",bf_ds_destroy},{"ds_queue_destroy",bf_ds_destroy},
+ {"ds_list_add",bf_ds_list_add},{"ds_list_size",bf_ds_list_size},{"ds_list_find_value",bf_ds_list_find_value},{"ds_list_find_index",bf_ds_list_find_index},{"ds_list_delete",bf_ds_list_delete},{"ds_list_sort",bf_ds_list_sort},
+ {"ds_map_add",bf_ds_map_add},{"ds_map_find_value",bf_ds_map_find_value},{"ds_queue_enqueue",bf_ds_queue_enqueue},{"ds_queue_dequeue",bf_ds_queue_dequeue},{"ds_queue_size",bf_ds_queue_size},
+};
+/* ---------- init / reset / frame ---------- */
+static char gamedir_s[1024];
+static void globals_reset(void){
+  for(int i=0;i<W.nsym;i++){ if(globals[i].t==T_S) free((void*)globals[i].s); memset(&globals[i],0,sizeof(V)); globals[i].sz=16; }
+  for(int i=0;i<ninst;i++) insts[i]->alive=0; inst_free_dead();
+  for(int i=0;i<512;i++) dsl[i].used=0;
+  nfonts=0; draw_col=0xFFFFFF; draw_alpha=1; draw_halign=0; draw_font=-1; cur_shader=-1; pending_room=-2; cur_room=-1;
+  memset(keyst,0,256); memset(keyprev,0,256);
+}
+static void game_start(void){
+  Inst boot; memset(&boot,0,sizeof boot); boot.alive=1; boot.active=1; boot.spr=-1; boot.mask=-1; boot.xs=boot.ys=1; boot.obj=-1;
+  for(int i=0;i<W.ncode;i++) if(!strncmp(W.code[i].name,"gml_GlobalScript_",17)) vm_run(i,&boot,NULL,NULL,0,-1,0,0);
+  int first=W.roomorder[0]; if(first<0) first=0;
+  room_enter(first);
+  for(int i=0;i<ninst;i++) if(insts[i]->alive) run_event(insts[i],7,2);
+}
+int rt_init(const char*dir){
+  snprintf(gamedir_s,sizeof gamedir_s,"%s",dir);
+  char p[1100]; snprintf(p,sizeof p,"%s/data.win",dir); if(win_load(p)) return -1;
+  globals=calloc(W.nsym+1,sizeof(V)); bi_of=calloc(W.nsym+1,sizeof(int));
+  for(int s=0;s<W.nsym;s++){ for(int b=1;b<=G_MY;b++) if(!strcmp(W.sym[s],bnames[b])){ bi_of[s]=b; break; } }
+  int nreg=sizeof regs/sizeof regs[0]; fn_ptr=calloc(W.nfunc,sizeof(BFn)); fn_warned=calloc(W.nfunc,1);
+  for(int i=0;i<W.nfunc;i++) for(int k=0;k<nreg;k++) if(!strcmp(W.funcname[i],regs[k].nm)){ fn_ptr[i]=regs[k].f; break; }
+  if(getenv("LS_CODES")) codecnt=calloc(W.ncode,sizeof(int)); vmtrace=getenv("LS_VM"); shaders_init(); game_start(); return 0;
+}
+void rt_reset(void){ globals_reset(); game_start(); }
+void rt_frame(const uint8_t*keys){
+  if(rt_reset_req){ rt_reset_req=0; rt_reset(); }
+  memcpy(keyprev,keyst,256); memcpy(keyst,keys,256);
+  if(cur_room<0) return;
+  do_step();
+  if(pending_room!=-2){ int r=pending_room; pending_room=-2; if(r>=0&&r<W.nroom) room_enter(r); }
+  draw_room();
+  memcpy(prevfb,rt_fb,sizeof prevfb);
+}
+int rt_current_room(void){ return cur_room; }
+const char* rt_room_name(void){ return cur_room>=0?W.room[cur_room].name:"?"; }
+void rt_dump(void){ for(int i=0;i<ninst;i++){ Inst*in=insts[i]; fprintf(stderr,"  inst %d %s x=%g y=%g depth=%d vis=%d act=%d spr=%d\n",in->id,in->obj>=0?W.obj[in->obj].name:"?",in->x,in->y,in->depth,in->vis,in->active,in->spr); } }
+void rt_codes(void){ if(!codecnt) return; for(int k=0;k<400;k++){ int b=-1; for(int i=0;i<W.ncode;i++) if(codecnt[i]>0&&(b<0||codecnt[i]>codecnt[b])) b=i; if(b<0) break; fprintf(stderr,"  %6d %s\n",codecnt[b],W.code[b].name); codecnt[b]=-codecnt[b]; } }
+void rt_goto_room(int r){ pending_room=r; }
