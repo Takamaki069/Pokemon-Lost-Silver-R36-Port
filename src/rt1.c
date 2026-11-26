@@ -120,10 +120,12 @@ static void bset(Inst*in,int b,int idx,V v){
 }
 /* variable access ------------------------------------------------ */
 typedef struct { Inst*self,*other; V*loc; V*args; int nargs; int evobj,evtype,evsub; } Frame;
+static int dbg_trace=-1; static int DT(void){ if(dbg_trace<0) dbg_trace=getenv("LS_TRACE")!=NULL; return dbg_trace; }
 Frame *g_frame; static const char*cur_cn="";
 static const char*cur_cn_dummy;
 static V getvar(Frame*f,int it,int vt,int vidx,double instv,int idx){
   VarDef*vd=&W.var[vidx]; int sym=vd->sym; int b=bi_of[sym];
+  if(!strncmp(vd->name,"argument",8)&&vd->name[8]>='0'&&vd->name[8]<='9'){ int k=atoi(vd->name+8); return k<f->nargs? f->args[k]:U(); }
   if(b>=G_ROOM && b<B_ARG) return room_const(b);
   double target; 
   if(vt==0xA0||vt==0xE0){ target=it; if(vt==0xE0&&it>=0) target=it+100000; }
@@ -144,6 +146,17 @@ static V getvar(Frame*f,int it,int vt,int vidx,double instv,int idx){
   V*s=ivar(in,sym,0); if(!s) return U();
   if(idx>=0&&s->t==T_A) return idx<s->a->n? s->a->v[idx]:U();
   return *s;
+}
+/* slot pointer for write access (creates instance vars) */
+static V* var_slot(Frame*f,int it,int vt,int vidx,double instv){
+  VarDef*vd=&W.var[vidx]; int sym=vd->sym; int b=bi_of[sym]; if(b) return NULL;
+  double target; if(vt==0xA0||vt==0xE0){ target=it; if(vt==0xE0&&it>=0) target=it+100000; } else target=instv; if(target==-6) target=-1;
+  if(vt==0xA0&&it==-7) return &f->loc[vd->vid&255];
+  if(target==-5) return &globals[sym];
+  Inst*list[4]; int n;
+  if(vt==0xA0&&it>=0){ n=0; for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->active&&obj_is(insts[i]->obj,it)){ list[n++]=insts[i]; break; } }
+  else n=resolve(target,list,1);
+  if(n==0) return NULL; return ivar(list[0],sym,1);
 }
 static void setslot(V*s,int idx,V v,int forcearr){
   if(idx>=0 && (s->t==T_A||forcearr||s->t==T_U)){ Arr*a=slot_arr_w(s); arr_grow(a,idx+1); slot_set(&a->v[idx],v); }

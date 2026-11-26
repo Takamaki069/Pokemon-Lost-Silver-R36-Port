@@ -34,6 +34,7 @@ void aud_stop(int h,int is_snd){ for(int i=0;i<NV;i++) if(vo[i].active&&(is_snd?
 double aud_pos(int h){ for(int i=0;i<NV;i++) if(vo[i].active&&vo[i].h==h){ Clip*c=&clips[vo[i].snd]; return vo[i].pos/c->rate; } return 0; }
 void aud_setpos(int h,double t){ for(int i=0;i<NV;i++) if(vo[i].active&&vo[i].h==h){ Clip*c=&clips[vo[i].snd]; double p=t*c->rate; if(p<0)p=0; if(p>=c->frames) p=0; vo[i].pos=p; } }
 void aud_gain(int h,double g){ for(int i=0;i<NV;i++) if(vo[i].active&&vo[i].h==h) vo[i].gain=g; }
+int aud_any(void){ for(int i=0;i<NV;i++) if(vo[i].active) return 1; return 0; }
 int aud_isplaying(int h){ for(int i=0;i<NV;i++) if(vo[i].active&&vo[i].h==h) return 1; return 0; }
 static inline int rd(const uint8_t*r,long i){ return (int16_t)(r[2*i]|(r[2*i+1]<<8)); }
 void aud_mix(int16_t*out,int frames){

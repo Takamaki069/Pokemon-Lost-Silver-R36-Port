@@ -22,6 +22,7 @@ static void inst_free_dead(void){
 static void inst_destroy(Inst*in){ if(!in->alive) return; run_event(in,1,0); in->alive=0; }
 static int layer_depth_of_id(Room*r,int instid){ for(int k=0;k<r->nlayers;k++){ Layer*L=&r->layers[k]; if(L->type==2) for(int j=0;j<L->ninst;j++) if(L->inst[j]==instid) return L->depth; } return 0; }
 static int layervis[128];
+static void fallback_music(void);
 static void room_enter(int ri){
   Room*r=&W.room[ri];
   for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->active) run_event(insts[i],7,5);
@@ -43,6 +44,7 @@ static void room_enter(int ri){
     for(int q=0;q<r->ninst;q++) if(r->inst[q].id==in->id&&r->inst[q].cc>=0){ vm_run(r->inst[q].cc,in,NULL,NULL,0,-1,0,0); break; } }
   if(r->cc>=0){ Inst dummy; memset(&dummy,0,sizeof dummy); dummy.alive=1; dummy.active=1; vm_run(r->cc,&dummy,NULL,NULL,0,-1,0,0); }
   for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->active) run_event(insts[i],7,4);
+  fallback_music();
 }
 /* ---------- rendering ---------- */
 typedef struct { int mode; double m[12]; } Shd;   /* mode 0 none,1 matrix,2 clut */
@@ -107,31 +109,37 @@ static inline uint32_t blend_px(uint32_t dst,int sr,int sg,int sb,int sa){
 }
 static void draw_img(Sprite*s,int fr,double px,double py,double xs,double ys,double ang,uint32_t col,double alpha,int u0,int v0,int uw,int vh,double ox,double oy){
   if(!s||s->nfr<=0) return; if(fr<0) fr=0; fr%=s->nfr; px-=cam_x; py-=cam_y;
+  const uint32_t*pg=NULL,*own=NULL; int pw=0; TPag*tp=NULL; int tx0,ty0,tx1,ty1;
+  if(s->own){ own=s->own[fr]; tx0=0;ty0=0;tx1=s->w;ty1=s->h; }
+  else { tp=s->fr[fr]; if(!tp) return; pg=page_get(tp->page); if(!pg) return; pw=W.page_w[tp->page]; tx0=tp->tx; ty0=tp->ty; tx1=tp->tx+tp->sw; ty1=tp->ty+tp->sh; }
+  /* intersect requested part with the opaque (trimmed) region */
+  int ru0=u0>tx0?u0:tx0, rv0=v0>ty0?v0:ty0, ru1=(u0+uw)<tx1?(u0+uw):tx1, rv1=(v0+vh)<ty1?(v0+vh):ty1; if(ru0>=ru1||rv0>=rv1) return;
   double a=ang*M_PI/180,ca=cos(a),sa=sin(a);
-  double cx[4]={(u0-ox)*xs,(u0+uw-ox)*xs,(u0-ox)*xs,(u0+uw-ox)*xs}, cy[4]={(v0-oy)*ys,(v0-oy)*ys,(v0+vh-oy)*ys,(v0+vh-oy)*ys};
+  double cx[4]={(ru0-ox)*xs,(ru1-ox)*xs,(ru0-ox)*xs,(ru1-ox)*xs}, cy[4]={(rv0-oy)*ys,(rv0-oy)*ys,(rv1-oy)*ys,(rv1-oy)*ys};
   double minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9;
   for(int i=0;i<4;i++){ double X=px+cx[i]*ca+cy[i]*sa, Y=py-cx[i]*sa+cy[i]*ca; if(X<minx)minx=X;if(X>maxx)maxx=X;if(Y<miny)miny=Y;if(Y>maxy)maxy=Y; }
   int x0=(int)floor(minx),x1=(int)ceil(maxx),y0=(int)floor(miny),y1=(int)ceil(maxy);
-  if(x0<0)x0=0; if(y0<0)y0=0; if(x1>FBW)x1=FBW; if(y1>FBH)y1=FBH;
-  Shd*sh=(cur_shader>=0&&cur_shader<64)?&shd_tab[cur_shader]:NULL; Sprite*clut=(sh&&sh->mode==2)?spr_of(clut_spr):NULL;
+  if(x0<0)x0=0; if(y0<0)y0=0; if(x1>FBW)x1=FBW; if(y1>FBH)y1=FBH; if(x0>=x1||y0>=y1) return;
+  Shd*sh=(cur_shader>=0&&cur_shader<64)?&shd_tab[cur_shader]:NULL; Sprite*clut=(sh&&sh->mode==2)?spr_of(clut_spr):NULL; int mode=sh?sh->mode:0;
   int cr=col&255,cg=(col>>8)&255,cb=(col>>16)&255; int A=(int)(alpha*255+0.5); if(A>255)A=255; if(A<0)A=0;
-  int simple=(ang==0&&xs==1&&ys==1);
-  for(int Y=y0;Y<y1;Y++) for(int X=x0;X<x1;X++){
-    int u,v;
-    if(simple){ u=X-(int)floor(px)+(int)ox; v=Y-(int)floor(py)+(int)oy; }
-    else{ double dx=X+0.5-px,dy=Y+0.5-py; double lx=dx*ca-dy*sa,ly=dx*sa+dy*ca; u=(int)floor(lx/xs+ox); v=(int)floor(ly/ys+oy); }
-    if(u<u0||v<v0||u>=u0+uw||v>=v0+vh) continue;
-    uint32_t p=spr_pix(s,fr,u,v); int pa=p>>24; int pr=(p>>16)&255,pg=(p>>8)&255,pb=p&255;
-    if(sh&&sh->mode==2&&clut){ int x=(int)(pr/255.0*clut->w); if(x>=clut->w)x=clut->w-1; int y=(int)(shader_vo*clut->h); if(y<0)y=0; if(y>=clut->h)y=clut->h-1;
-      uint32_t q=spr_pix(clut,0,x,y); pa=q>>24; pr=(q>>16)&255;pg=(q>>8)&255;pb=q&255;
-      rt_fb[Y*FBW+X]=blend_px(rt_fb[Y*FBW+X],pr,pg,pb,pa*A/255); continue; }
-    if(!pa) continue;
-    pr=pr*cr/255; pg=pg*cg/255; pb=pb*cb/255;
-    if(sh&&sh->mode==1){ double r=pr/255.0,g=pg/255.0,b=pb/255.0; double *m=sh->m;
-      double nr=m[0]*r+m[1]*g+m[2]*b+m[3], ng=m[4]*r+m[5]*g+m[6]*b+m[7], nb=m[8]*r+m[9]*g+m[10]*b+m[11];
-      pr=(int)(fmin(fmax(nr,0),1)*255+0.5); pg=(int)(fmin(fmax(ng,0),1)*255+0.5); pb=(int)(fmin(fmax(nb,0),1)*255+0.5); }
-    rt_fb[Y*FBW+X]=blend_px(rt_fb[Y*FBW+X],pr,pg,pb,pa*A/255);
-  }
+  int tint=(col&0xFFFFFF)!=0xFFFFFF; int simple=(ang==0&&xs==1&&ys==1); int ipx=(int)floor(px),ipy=(int)floor(py),iox=(int)ox,ioy=(int)oy;
+  for(int Y=y0;Y<y1;Y++){ uint32_t*row=&rt_fb[Y*FBW];
+    for(int X=x0;X<x1;X++){
+      int u,v;
+      if(simple){ u=X-ipx+iox; v=Y-ipy+ioy; }
+      else{ double dx=X+0.5-px,dy=Y+0.5-py; double lx=dx*ca-dy*sa,ly=dx*sa+dy*ca; u=(int)floor(lx/xs+ox); v=(int)floor(ly/ys+oy); }
+      if(u<ru0||v<rv0||u>=ru1||v>=rv1) continue;
+      uint32_t p= own? own[v*s->w+u] : pg[(tp->sy+v-tp->ty)*pw+tp->sx+u-tp->tx];
+      int pa=p>>24, pr=(p>>16)&255,pg2=(p>>8)&255,pb=p&255;
+      if(mode==2&&clut){ int x=(int)(pr/255.0*clut->w); if(x>=clut->w)x=clut->w-1; int y=(int)(shader_vo*clut->h); if(y<0)y=0; if(y>=clut->h)y=clut->h-1;
+        uint32_t q=spr_pix(clut,0,x,y); pa=q>>24; pr=(q>>16)&255;pg2=(q>>8)&255;pb=q&255; row[X]=blend_px(row[X],pr,pg2,pb,pa*A/255); continue; }
+      if(!pa) continue;
+      if(tint){ pr=pr*cr/255; pg2=pg2*cg/255; pb=pb*cb/255; }
+      if(mode==1){ double r=pr/255.0,g=pg2/255.0,b=pb/255.0; double *m=sh->m;
+        double nr=m[0]*r+m[1]*g+m[2]*b+m[3], ng=m[4]*r+m[5]*g+m[6]*b+m[7], nb=m[8]*r+m[9]*g+m[10]*b+m[11];
+        pr=(int)(fmin(fmax(nr,0),1)*255+0.5); pg2=(int)(fmin(fmax(ng,0),1)*255+0.5); pb=(int)(fmin(fmax(nb,0),1)*255+0.5); }
+      int sa2=A==255?pa:pa*A/255; row[X]=(sa2>=255)?((pr<<16)|(pg2<<8)|pb):blend_px(row[X],pr,pg2,pb,sa2);
+    } }
 }
 static void fill_rect(double x1,double y1,double x2,double y2,int outline){
   x1-=cam_x;x2-=cam_x;y1-=cam_y;y2-=cam_y; if(x1>x2){double t=x1;x1=x2;x2=t;} if(y1>y2){double t=y1;y1=y2;y2=t;}
@@ -140,18 +148,22 @@ static void fill_rect(double x1,double y1,double x2,double y2,int outline){
   for(int y=iy1;y<=iy2;y++) for(int x=ix1;x<=ix2;x++){ if(x<0||y<0||x>=FBW||y>=FBH) continue;
     if(outline&&!(x==ix1||x==ix2||y==iy1||y==iy2)) continue; rt_fb[y*FBW+x]=blend_px(rt_fb[y*FBW+x],cr,cg,cb,A); }
 }
+static int u8dec(const char*s,int*cp,int max){ int n=0; const unsigned char*p=(const unsigned char*)s;
+  while(*p&&n<max){ int c=*p,l=1; if(c>=0xF0&&p[1]&&p[2]&&p[3]){ c=((c&7)<<18)|((p[1]&63)<<12)|((p[2]&63)<<6)|(p[3]&63); l=4; }
+    else if(c>=0xE0&&p[1]&&p[2]){ c=((c&15)<<12)|((p[1]&63)<<6)|(p[2]&63); l=3; } else if(c>=0xC0&&p[1]){ c=((c&31)<<6)|(p[1]&63); l=2; }
+    cp[n++]=c; p+=l; } return n; }
 static void draw_str(double x,double y,const char*s,int wrapw,int sepy){
   if(draw_font<0||draw_font>=nfonts) return; Font*f=&fonts[draw_font]; Sprite*sp=spr_of(f->spr); if(!sp) return;
   int lh=sepy>0?sepy:sp->h; int cw=sp->w+f->sep;
-  /* split lines (with optional wrapping) */
-  const char*p=s; double cy=y;
-  while(*p){
-    const char*ls=p; int len=0,last_sp=-1; 
-    while(p[len]&&p[len]!='\n'){ if(p[len]==' ') last_sp=len; if(wrapw>0&&(len+1)*cw>wrapw){ if(last_sp>=0){ len=last_sp; } break; } len++; }
-    int linelen=len; double lx=x; if(draw_halign==1) lx=x-linelen*cw/2.0; else if(draw_halign==2) lx=x-linelen*cw;
-    for(int i=0;i<linelen;i++){ int ch=(unsigned char)ls[i]; if(ch>32){ draw_img(sp,ch-f->first,lx+i*cw+sp->ox,cy+sp->oy,1,1,0,draw_col,draw_alpha,0,0,sp->w,sp->h,sp->ox,sp->oy); } }
-    p=ls+len; if(*p==' '||*p=='\n') p++; cy+=lh;
+  int*cp=malloc(sizeof(int)*(strlen(s)+2)); int N=u8dec(s,cp,(int)strlen(s)+1); int p=0; double cy=y;
+  while(p<N){
+    int len=0,last_sp=-1;
+    while(p+len<N&&cp[p+len]!='\n'){ if(cp[p+len]==' ') last_sp=len; if(wrapw>0&&(len+1)*cw>wrapw){ if(last_sp>=0) len=last_sp; break; } len++; }
+    double lx=x; if(draw_halign==1) lx=x-len*cw/2.0; else if(draw_halign==2) lx=x-len*cw;
+    for(int i=0;i<len;i++){ int ch=cp[p+i]; if(ch>32) draw_img(sp,ch-f->first,lx+i*cw+sp->ox,cy+sp->oy,1,1,0,draw_col,draw_alpha,0,0,sp->w,sp->h,sp->ox,sp->oy); }
+    p+=len; if(p<N&&(cp[p]==' '||cp[p]=='\n')) p++; cy+=lh;
   }
+  free(cp);
 }
 /* ---------- drawing pass ---------- */
 typedef struct { int depth; int kind; int idx; int order; } DItem;
@@ -193,6 +205,7 @@ static void draw_room(void){
 /* ---------- step ---------- */
 static void do_step(void){
   frame_no++;
+  if(!(vk_key>0&&vk_key<256&&keyst[vk_key])){ vk_key=0; for(int k=1;k<256;k++) if(keyst[k]){ vk_key=k; break; } }
   int n=ninst;
   for(int i=0;i<n;i++){ Inst*in=insts[i]; if(in->alive&&in->active){ in->xp=in->x; in->yp=in->y; run_event(in,3,1); } }
   for(int i=0;i<n;i++){ Inst*in=insts[i]; if(!(in->alive&&in->active)) continue; for(int k=0;k<12;k++) if(in->alarm[k]>0){ in->alarm[k]-=1; if(in->alarm[k]<=0){ in->alarm[k]=-1; run_event(in,2,k); if(!in->alive) break; } } }

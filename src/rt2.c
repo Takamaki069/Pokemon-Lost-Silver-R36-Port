@@ -4,7 +4,7 @@ static BFn *fn_ptr; static unsigned char *fn_warned;
 static V vm_run(int ci,Inst*self,Inst*other,V*args,int nargs,int evobj,int evtype,int evsub);
 static inline int sg16(uint32_t x){ return (int16_t)(x&0xFFFF); }
 static int tsize(int t){ switch(t){case 0:case 3:return 8;case 5:case 6:return 16;default:return 4;} }
-static int*codecnt; static V sav_arr,sav_idx; static const char*vmtrace=0;
+static int callsdbg=0; static int*codecnt; static V sav_arr,sav_idx; static const char*vmtrace=0;
 static int cmpv(V a,V b,int k){
   int c;
   if(a.t==T_S&&b.t==T_S){ int r=strcmp(a.s,b.s); c=r<0?-1:r>0?1:0; }
@@ -46,7 +46,9 @@ static V vm_run(int ci,Inst*self,Inst*other,V*args,int nargs,int evobj,int evtyp
         if(vi<0){ fprintf(stderr,"unresolved var ref in %s\n",c->name); stk[sp++]=U(); pc+=2; break; }
         V v;
         if(vt==0xA0||vt==0xE0) v=getvar(&f,it,vt,vi,0,-1);
-        else{ double idx=num(stk[--sp]); double inst=num(stk[--sp]); int ix=(idx==-9||idx==-1&&0)?-1:(int)idx; v=getvar(&f,it,vt,vi,inst,ix); }
+        else if(vt==0x90){ double idx=num(stk[--sp]); double inst=num(stk[--sp]); int ix=(idx==-9)?-1:(int)idx; V*sl=var_slot(&f,it,vt,vi,inst); v=U();
+          if(sl){ Arr*a=slot_arr_w(sl); if(ix>=0){ arr_grow(a,ix+1); Arr*row=slot_arr_w(&a->v[ix]); v.t=T_A; v.a=row; } else { v.t=T_A; v.a=a; } } }
+        else{ double idx=num(stk[--sp]); double inst=num(stk[--sp]); int ix=(idx==-9)?-1:(int)idx; v=getvar(&f,it,vt,vi,inst,ix); }
         v.sz=16; stk[sp++]=v; pc+=2; break; }
       V v; v.t=T_R; v.sz=4;
       if(t1==0){ double d; memcpy(&d,pc+1,8); v.d=d; v.sz=8; pc+=3; }
@@ -90,7 +92,7 @@ static V vm_run(int ci,Inst*self,Inst*other,V*args,int nargs,int evobj,int evtyp
     case 0xD9:{
       int fi=W.chainfn[((uint8_t*)(pc+1)-cbase)/4]-1; int argc=w&0xFFFF; V a[32]; if(argc>32) argc=32;
       for(int k=0;k<argc;k++) a[k]=stk[--sp];
-      V r=U();
+      V r=U(); if(callsdbg&&fi>=0) fprintf(stderr,"call %s(%g,%g) from %s\n",W.funcname[fi],argc>0?num(a[0]):0,argc>1?num(a[1]):0,c->name);
       if(fi<0){ fprintf(stderr,"unresolved call in %s\n",c->name); }
       else if(W.funcscript[fi]>=0) r=vm_run(W.funcscript[fi],g_self,g_other,a,argc,evobj,evtype,evsub);
       else if(fn_ptr[fi]) r=fn_ptr[fi](a,argc);

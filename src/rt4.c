@@ -9,10 +9,12 @@ static void ds_push(DSx*d,V v,V w){ if(d->n==d->cap){ d->cap=d->cap?d->cap*2:16;
 static DSx* DSget(V v){ int i=(int)num(v); if(i<0||i>=512||!dsl[i].used) return NULL; return &dsl[i]; }
 static int vequal(V a,V b){ if(a.t!=b.t) return 0; if(a.t==T_S) return !strcmp(a.s,b.s); return a.d==b.d; }
 BF(string){ if(n<1) return SV(""); return SV(vstr(a[0])); }
-BF(string_length){ return R(n? strlen(vstr(a[0])):0); }
-BF(string_copy){ const char*s=vstr(A0); int i=(int)an(a,n,1),c=(int)an(a,n,2),L=strlen(s); if(i<1)i=1; if(i>L||c<=0) return SV(""); if(i-1+c>L) c=L-(i-1); return SV(tmpsn(s+i-1,c)); }
-BF(string_delete){ const char*s=vstr(A0); int i=(int)an(a,n,1),c=(int)an(a,n,2),L=strlen(s); if(i<1||i>L||c<=0) return SV(s); if(i-1+c>L)c=L-(i-1); char*r=malloc(L+1); memcpy(r,s,i-1); strcpy(r+i-1,s+i-1+c); zpush(r); return SV(r); }
-BF(string_pos){ const char*sub=vstr(A0),*s=vstr(n>1?a[1]:U()); const char*p=strstr(s,sub); return R(p&&*sub? p-s+1:0); }
+static int u8len(const char*s){ int n=0; for(const unsigned char*p=(const unsigned char*)s;*p;p++) if((*p&0xC0)!=0x80) n++; return n; }
+static int u8byte(const char*s,int ci){ const unsigned char*p=(const unsigned char*)s; int n=0; while(*p){ if((*p&0xC0)!=0x80){ if(n==ci) return (int)((const char*)p-s); n++; } p++; } return (int)strlen(s); }
+BF(string_length){ return R(n? u8len(vstr(a[0])):0); }
+BF(string_copy){ const char*s=vstr(A0); int i=(int)an(a,n,1),c=(int)an(a,n,2),L=u8len(s); if(i<1)i=1; if(i>L||c<=0) return SV(""); if(i-1+c>L) c=L-(i-1); int b0=u8byte(s,i-1),b1=u8byte(s,i-1+c); return SV(tmpsn(s+b0,b1-b0)); }
+BF(string_delete){ const char*s=vstr(A0); int i=(int)an(a,n,1),c=(int)an(a,n,2),L=u8len(s); if(i<1||i>L||c<=0) return SV(s); if(i-1+c>L)c=L-(i-1); int b0=u8byte(s,i-1),b1=u8byte(s,i-1+c); int bl=strlen(s); char*r=malloc(bl+1); memcpy(r,s,b0); strcpy(r+b0,s+b1); zpush(r); return SV(r); }
+BF(string_pos){ const char*sub=vstr(A0),*s=vstr(n>1?a[1]:U()); const char*p=strstr(s,sub); return R(p&&*sub? u8len(tmpsn(s,(int)(p-s)))+1:0); }
 BF(string_count){ const char*sub=vstr(A0),*s=vstr(n>1?a[1]:U()); int c=0,l=strlen(sub); if(!l) return R(0); for(const char*p=s;(p=strstr(p,sub));p+=l) c++; return R(c); }
 BF(floor){ return R(floor(an(a,n,0))); } BF(ceil){ return R(ceil(an(a,n,0))); } BF(sqrt){ return R(sqrt(an(a,n,0))); } BF(power){ return R(pow(an(a,n,0),an(a,n,1))); }
 static uint64_t rs=88172645463325252ULL; static double rnd(void){ rs^=rs<<13; rs^=rs>>7; rs^=rs<<17; return (rs>>11)*(1.0/9007199254740992.0); }
@@ -57,14 +59,14 @@ BF(view_get_camera){ return R(an(a,n,0)); } BF(view_get_xport){ return R(0); } B
 BF(camera_get_view_x){ return R(cam_x); } BF(camera_get_view_y){ return R(cam_y); }
 BF(camera_set_view_pos){ cam_x=an(a,n,1); cam_y=an(a,n,2); return U(); }
 BF(keyboard_check){ int k=(int)an(a,n,0); if(k==1){ for(int i=1;i<256;i++) if(keyst[i]) return R(1); return R(0);} return R(k>=0&&k<256&&keyst[k]); }
-BF(room_goto){ if(getenv("LS_TRACE")) fprintf(stderr,"room_goto(%g) from %s\n",an(a,n,0),cur_cn); pending_room=(int)an(a,n,0); return U(); } BF(room_restart){ pending_room=cur_room; return U(); }
+BF(room_goto){ if(DT()) fprintf(stderr,"room_goto(%g) from %s\n",an(a,n,0),cur_cn); pending_room=(int)an(a,n,0); return U(); } BF(room_restart){ pending_room=cur_room; return U(); }
 BF(game_end){ rt_quit=1; return U(); } BF(show_message){ fprintf(stderr,"[show_message] %s\n",vstr(A0)); return U(); }
 BF(layer_set_visible){ Room*r=&W.room[cur_room]; int id=-1; if(n&&a[0].t==T_S){ for(int k=0;k<r->nlayers;k++) if(!strcmp(r->layers[k].name,a[0].s)) id=k; } else for(int k=0;k<r->nlayers;k++) if(r->layers[k].id==(int)an(a,n,0)) id=k;
   if(id>=0&&id<128) layervis[id]=an(a,n,1)>0.5; return U(); }
-BF(instance_create_layer){ int obj=(int)an(a,n,3); if(obj<0||obj>=W.nobj) return R(-4); Room*r=&W.room[cur_room]; int depth=0;
+BF(instance_create_layer){ int obj=(int)an(a,n,3); if(DT()&&obj>=0&&obj<W.nobj) fprintf(stderr,"create %s in %s\n",W.obj[obj].name,cur_cn); if(obj<0||obj>=W.nobj) return R(-4); Room*r=&W.room[cur_room]; int depth=0;
   if(n>2){ for(int k=0;k<r->nlayers;k++) if((a[2].t==T_S&&!strcmp(r->layers[k].name,a[2].s))||(a[2].t==T_R&&r->layers[k].id==(int)a[2].d)) depth=r->layers[k].depth; }
   Inst*in=inst_new(an(a,n,0),an(a,n,1),obj,0,depth); Inst*sv=g_self; (void)sv; run_event(in,0,0); return R(in->id); }
-BF(instance_destroy){ if(getenv("LS_TRACE")) fprintf(stderr,"instance_destroy in %s n=%d self=%s arg=%g\n",cur_cn,n,g_self&&g_self->obj>=0?W.obj[g_self->obj].name:"?",n?num(a[0]):0); if(n==0){ if(g_self) inst_destroy(g_self); } else { Inst*l[4096]; int k=resolve(num(a[0]),l,4096); for(int i=0;i<k;i++) inst_destroy(l[i]); } return U(); }
+BF(instance_destroy){ if(DT()) fprintf(stderr,"instance_destroy in %s n=%d self=%s arg=%g\n",cur_cn,n,g_self&&g_self->obj>=0?W.obj[g_self->obj].name:"?",n?num(a[0]):0); if(n==0){ if(g_self) inst_destroy(g_self); } else { Inst*l[4096]; int k=resolve(num(a[0]),l,4096); for(int i=0;i<k;i++) inst_destroy(l[i]); } return U(); }
 BF(instance_exists){ Inst*l[1]; return R(resolve(an(a,n,0),l,1)>0); }
 BF(instance_deactivate_object){ Inst*l[4096]; int k=resolve(an(a,n,0),l,4096); for(int i=0;i<k;i++) if(l[i]!=g_self) l[i]->active=0; return U(); }
 BF(instance_activate_region){ double x=an(a,n,0),y=an(a,n,1),w=an(a,n,2),h=an(a,n,3); int inside=an(a,n,4)>0.5;
@@ -78,7 +80,7 @@ BF(event_user){ if(g_self) run_event(g_self,7,10+(int)an(a,n,0)); return U(); }
 BF(event_inherited){ Frame*f=g_frame; if(!f||f->evobj<0||!g_self) return U(); int par=W.obj[f->evobj].parent; if(par<0) return U(); int fo; int c=find_event(par,f->evtype,f->evsub,&fo); if(c>=0) vm_run(c,g_self,g_other,NULL,0,fo,f->evtype,f->evsub); return U(); }
 BF(method){ return n>1? a[1]:U(); }
 BF(AtOther){ return R(-2); }
-BF(audio_play_sound){ return R(aud_play((int)an(a,n,0),an(a,n,2)>0.5,1.0)); }
+BF(audio_play_sound){ if(DT()) fprintf(stderr,"audio_play_sound(%g,loop=%g) in %s room=%d\n",an(a,n,0),an(a,n,2),cur_cn,cur_room); return R(aud_play((int)an(a,n,0),an(a,n,2)>0.5,1.0)); }
 BF(audio_stop_sound){ int h=(int)an(a,n,0); aud_stop(h,h<W.nsnd&&h>=0?1:0); return U(); }
 BF(audio_sound_get_track_position){ return R(aud_pos((int)an(a,n,0))); }
 BF(audio_sound_set_track_position){ aud_setpos((int)an(a,n,0),an(a,n,1)); return U(); }
@@ -142,7 +144,7 @@ int rt_init(const char*dir){
   for(int s=0;s<W.nsym;s++){ for(int b=1;b<=G_MY;b++) if(!strcmp(W.sym[s],bnames[b])){ bi_of[s]=b; break; } }
   int nreg=sizeof regs/sizeof regs[0]; fn_ptr=calloc(W.nfunc,sizeof(BFn)); fn_warned=calloc(W.nfunc,1);
   for(int i=0;i<W.nfunc;i++) for(int k=0;k<nreg;k++) if(!strcmp(W.funcname[i],regs[k].nm)){ fn_ptr[i]=regs[k].f; break; }
-  if(getenv("LS_CODES")) codecnt=calloc(W.ncode,sizeof(int)); vmtrace=getenv("LS_VM"); shaders_init(); game_start(); return 0;
+  callsdbg=getenv("LS_CALLS")!=NULL; if(getenv("LS_CODES")) codecnt=calloc(W.ncode,sizeof(int)); vmtrace=getenv("LS_VM"); shaders_init(); game_start(); return 0;
 }
 void rt_reset(void){ globals_reset(); game_start(); }
 void rt_frame(const uint8_t*keys){
@@ -159,3 +161,20 @@ const char* rt_room_name(void){ return cur_room>=0?W.room[cur_room].name:"?"; }
 void rt_dump(void){ for(int i=0;i<ninst;i++){ Inst*in=insts[i]; fprintf(stderr,"  inst %d %s x=%g y=%g depth=%d vis=%d act=%d spr=%d\n",in->id,in->obj>=0?W.obj[in->obj].name:"?",in->x,in->y,in->depth,in->vis,in->active,in->spr); } }
 void rt_codes(void){ if(!codecnt) return; for(int k=0;k<400;k++){ int b=-1; for(int i=0;i<W.ncode;i++) if(codecnt[i]>0&&(b<0||codecnt[i]>codecnt[b])) b=i; if(b<0) break; fprintf(stderr,"  %6d %s\n",codecnt[b],W.code[b].name); codecnt[b]=-codecnt[b]; } }
 void rt_goto_room(int r){ pending_room=r; }
+static void dumpv(V v,int depth){ if(v.t==T_U) printf("undef"); else if(v.t==T_R) printf("%g",v.d); else if(v.t==T_S) printf("\"%s\"",v.s); else { printf("["); for(int i=0;i<v.a->n&&i<64;i++){ if(i) printf(","); dumpv(v.a->v[i],depth+1);} printf("]"); } }
+void rt_dump_global(const char*name){ for(int s=0;s<W.nsym;s++) if(!strcmp(W.sym[s],name)){ printf("%s = ",name); dumpv(globals[s],0); printf("\n"); } }
+void rt_dump_inst(const char*obj,const char*name){ for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(in->obj<0||(strcmp(obj,"*")&&strcmp(W.obj[in->obj].name,obj))) continue; for(int k=0;k<in->nv;k++) if(!strcmp(W.sym[in->vk[k]],name)){ printf("%s.%s = ",W.obj[in->obj].name,name); dumpv(in->vv[k],0); printf("\n"); } } }
+void rt_dump_names(const char*obj){ for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(in->obj<0||strcmp(W.obj[in->obj].name,obj)) continue; for(int k=0;k<in->nv;k++) printf("%s ",W.sym[in->vk[k]]); printf("\n"); } }
+
+/* The game's own scrMusicCheck only starts music for rooms listed in its switch (e.g. rmTinTowerRoof is missing even though
+   roomSong/songDB map it to songTinTower).  After room start, if its tables want a real song and nothing is playing, play it. */
+static V* find_iv(Inst*in,const char*nm){ for(int k=0;k<in->nv;k++) if(!strcmp(W.sym[in->vk[k]],nm)) return &in->vv[k]; return NULL; }
+static void fallback_music(void){
+  if(aud_any()) return; Inst*c=NULL; for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->obj>=0&&!strcmp(W.obj[insts[i]->obj].name,"objCtrl")){ c=insts[i]; break; }
+  if(!c) return; V*rs=find_iv(c,"roomSong"),*sd=find_iv(c,"songDB"),*cs=find_iv(c,"currentSongID"); if(!rs||!sd||rs->t!=T_A||sd->t!=T_A) return;
+  int ci=-1; for(int k=0;k<W.ncode;k++) if(!strcmp(W.code[k].name,"gml_Script_convertEnumFromRoom")){ ci=k; break; } if(ci<0) return;
+  V arg=R(cur_room); V e=vm_run(ci,c,NULL,&arg,1,-1,0,0); int ei=(int)num(e); if(ei<0||ei>=rs->a->n||rs->a->v[ei].t!=T_A||rs->a->v[ei].a->n<1) return;
+  int si=(int)num(rs->a->v[ei].a->v[0]); if(si<=0||si>=sd->a->n||sd->a->v[si].t!=T_A) return;
+  int snd=(int)num(sd->a->v[si].a->v[0]); if(snd<=0||snd>=W.nsnd||strcmp(W.snd[snd].name,"songTinTower")) return;   /* only the verified-missing Tin Tower music */
+  if(aud_play(snd,1,1.0)&&cs) slot_set(cs,R(si));
+}

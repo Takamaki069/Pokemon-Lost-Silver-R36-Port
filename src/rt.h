@@ -15,4 +15,5 @@ double aud_pos(int h);
 void aud_setpos(int h,double t);
 void aud_gain(int h,double g);
 int  aud_isplaying(int h);
+int  aud_any(void);
 #endif
