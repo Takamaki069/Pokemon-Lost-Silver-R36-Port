@@ -144,7 +144,9 @@ int rt_init(const char*dir){
   for(int s=0;s<W.nsym;s++){ for(int b=1;b<=G_MY;b++) if(!strcmp(W.sym[s],bnames[b])){ bi_of[s]=b; break; } }
   int nreg=sizeof regs/sizeof regs[0]; fn_ptr=calloc(W.nfunc,sizeof(BFn)); fn_warned=calloc(W.nfunc,1);
   for(int i=0;i<W.nfunc;i++) for(int k=0;k<nreg;k++) if(!strcmp(W.funcname[i],regs[k].nm)){ fn_ptr[i]=regs[k].f; break; }
-  callsdbg=getenv("LS_CALLS")!=NULL; if(getenv("LS_CODES")) codecnt=calloc(W.ncode,sizeof(int)); vmtrace=getenv("LS_VM"); shaders_init(); game_start(); return 0;
+  callsdbg=getenv("LS_CALLS")!=NULL; if(getenv("LS_CODES")) codecnt=calloc(W.ncode,sizeof(int)); vmtrace=getenv("LS_VM"); lslot=calloc(W.nsym+1,sizeof(int)); for(int s=0;s<=W.nsym;s++) lslot[s]=-1; for(int i=0;i<W.nvar;i++) if(W.var[i].itype==-7&&lslot[W.var[i].sym]<0) lslot[W.var[i].sym]=nloc_total++;
+  if(nloc_total+1>NLOCMAX){ fprintf(stderr,"too many local names: %d\n",nloc_total); return -1; } for(int s=0;s<=W.nsym;s++) if(lslot[s]<0) lslot[s]=nloc_total; nloc_total++; fprintf(stderr,"locals: %d distinct names\n",nloc_total-1);
+  shaders_init(); game_start(); return 0;
 }
 void rt_reset(void){ globals_reset(); game_start(); }
 void rt_frame(const uint8_t*keys){
@@ -178,3 +180,11 @@ static void fallback_music(void){
   int snd=(int)num(sd->a->v[si].a->v[0]); if(snd<=0||snd>=W.nsnd||strcmp(W.snd[snd].name,"songTinTower")) return;   /* only the verified-missing Tin Tower music */
   if(aud_play(snd,1,1.0)&&cs) slot_set(cs,R(si));
 }
+double rt_call_script(const char*name,const char*obj,double*args,int n){
+  char full[128]; snprintf(full,sizeof full,"gml_Script_%s",name); int ci=-1; for(int k=0;k<W.ncode;k++) if(!strcmp(W.code[k].name,full)){ci=k;break;} if(ci<0){ fprintf(stderr,"no script %s\n",name); return -999; }
+  Inst*self=NULL; for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->obj>=0&&!strcmp(W.obj[insts[i]->obj].name,obj)){ self=insts[i]; break; } if(!self) return -998;
+  V a[16]; for(int i=0;i<n&&i<16;i++){ a[n-1-i]=R(args[i]); a[n-1-i].sz=16; }   /* args[0] must be a[0]; VM passes a[k]=arg k */
+  for(int i=0;i<n;i++) a[i]=R(args[i]);
+  V r=vm_run(ci,self,NULL,a,n,-1,0,0); return r.t==T_R? r.d:-777;
+}
+void rt_fire_event(const char*obj,int type,int sub){ for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(in->alive&&in->obj>=0&&!strcmp(W.obj[in->obj].name,obj)){ run_event(in,type,sub); return; } } fprintf(stderr,"no instance %s\n",obj); }

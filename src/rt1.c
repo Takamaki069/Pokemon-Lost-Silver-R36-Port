@@ -47,6 +47,8 @@ static Inst **insts; static int ninst=0,capinst=0; static int next_id=300000;
 static Inst *g_self,*g_other;
 static V *globals; /* by sym */
 static int *bi_of; /* sym -> builtin id */
+#define NLOCMAX 1024
+static int *lslot; static int nloc_total=0;
 enum{B_NONE=0,B_X,B_Y,B_XP,B_YP,B_HS,B_VS,B_SPD,B_DIR,B_FRIC,B_GRAV,B_GDIR,B_SPR,B_II,B_ISP,B_XS,B_YS,B_ANG,B_ALPHA,B_BLEND,B_NUM,B_VIS,B_SOLID,B_DEPTH,B_PERS,B_ID,B_OBJ,B_MASK,B_ALARM,B_SW,B_SH,B_BL,B_BR,B_BT,B_BB,B_XST,B_YST,B_LAYER,
  G_ROOM,G_RW,G_RH,G_RSPD,G_KEY,G_LKEY,G_VCAM,G_APPSURF,G_TIME,G_FPS,G_ARGC,G_MX,G_MY,B_ARG};
 static const char*bnames[]={0,"x","y","xprevious","yprevious","hspeed","vspeed","speed","direction","friction","gravity","gravity_direction","sprite_index","image_index","image_speed","image_xscale","image_yscale","image_angle","image_alpha","image_blend","image_number","visible","solid","depth","persistent","id","object_index","mask_index","alarm","sprite_width","sprite_height","bbox_left","bbox_right","bbox_top","bbox_bottom","xstart","ystart","layer","room","room_width","room_height","room_speed","keyboard_key","keyboard_lastkey","view_camera","application_surface","current_time","fps","argument_count","mouse_x","mouse_y"};
@@ -131,7 +133,7 @@ static V getvar(Frame*f,int it,int vt,int vidx,double instv,int idx){
   if(vt==0xA0||vt==0xE0){ target=it; if(vt==0xE0&&it>=0) target=it+100000; }
   else target=instv;
   if(target==-6) target=-1;
-  if(vt==0xA0 && (it==-7)) { /* local */ V*s=&f->loc[vd->vid&255]; if(idx>=0&&s->t==T_A) return idx<s->a->n? s->a->v[idx]:U(); return *s; }
+  if(vt==0xA0 && (it==-7)) { /* local */ V*s=&f->loc[lslot[vd->sym]]; if(idx>=0&&s->t==T_A) return idx<s->a->n? s->a->v[idx]:U(); return *s; }
   if(it==-15 && vt==0xA0){ int k=atoi(vd->name+8); if(!strncmp(vd->name,"argument",8)&&vd->name[8]>='0'&&vd->name[8]<='9') return k<f->nargs? f->args[k]:U(); return U(); }
   if(target==-5 && vt==0xA0){ V*s=&globals[sym]; if(idx>=0&&s->t==T_A) return idx<s->a->n? s->a->v[idx]:U(); return *s; }
   if(b==G_ROOM) return room_const(b);
@@ -151,7 +153,7 @@ static V getvar(Frame*f,int it,int vt,int vidx,double instv,int idx){
 static V* var_slot(Frame*f,int it,int vt,int vidx,double instv){
   VarDef*vd=&W.var[vidx]; int sym=vd->sym; int b=bi_of[sym]; if(b) return NULL;
   double target; if(vt==0xA0||vt==0xE0){ target=it; if(vt==0xE0&&it>=0) target=it+100000; } else target=instv; if(target==-6) target=-1;
-  if(vt==0xA0&&it==-7) return &f->loc[vd->vid&255];
+  if(vt==0xA0&&it==-7) return &f->loc[lslot[vd->sym]];
   if(target==-5) return &globals[sym];
   Inst*list[4]; int n;
   if(vt==0xA0&&it>=0){ n=0; for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->active&&obj_is(insts[i]->obj,it)){ list[n++]=insts[i]; break; } }
@@ -165,7 +167,7 @@ static void setslot(V*s,int idx,V v,int forcearr){
 static void setvar(Frame*f,int it,int vt,int vidx,double instv,int idx,V v){
   VarDef*vd=&W.var[vidx]; static const char*dbgv=(const char*)-1; if(dbgv==(const char*)-1) dbgv=getenv("LS_VAR"); if(dbgv&&!strcmp(vd->name,dbgv)) fprintf(stderr,"set %s it=%d vt=%x inst=%g val=%g in %s\n",vd->name,it,vt,instv,num(v),cur_cn); int sym=vd->sym; int b=bi_of[sym];
   double target; if(vt==0xA0||vt==0xE0){ target=it; if(vt==0xE0&&it>=0) target=it+100000; } else target=instv; if(target==-6) target=-1;
-  if(vt==0xA0&&it==-7){ setslot(&f->loc[vd->vid&255],idx,v,0); return; }
+  if(vt==0xA0&&it==-7){ setslot(&f->loc[lslot[vd->sym]],idx,v,0); return; }
   if(vt==0xA0&&it==-15) return;
   if(target==-5&&vt==0xA0){ setslot(&globals[sym],idx,v,0); return; }
   Inst*list[4096]; int n;

@@ -4,7 +4,7 @@ static BFn *fn_ptr; static unsigned char *fn_warned;
 static V vm_run(int ci,Inst*self,Inst*other,V*args,int nargs,int evobj,int evtype,int evsub);
 static inline int sg16(uint32_t x){ return (int16_t)(x&0xFFFF); }
 static int tsize(int t){ switch(t){case 0:case 3:return 8;case 5:case 6:return 16;default:return 4;} }
-static int callsdbg=0; static int*codecnt; static V sav_arr,sav_idx; static const char*vmtrace=0;
+static int callsdbg=0; static uint16_t **cslots; static int *cnslots; static int*codecnt; static V sav_arr,sav_idx; static const char*vmtrace=0;
 static int cmpv(V a,V b,int k){
   int c;
   if(a.t==T_S&&b.t==T_S){ int r=strcmp(a.s,b.s); c=r<0?-1:r>0?1:0; }
@@ -15,7 +15,12 @@ static int cmpv(V a,V b,int k){
 }
 typedef struct { Inst**list; int n,i; Inst*ss,*so; } Env;
 static V vm_run(int ci,Inst*self,Inst*other,V*args,int nargs,int evobj,int evtype,int evsub){
-  Code*c=&W.code[ci]; Frame f; if(codecnt) codecnt[ci]++; V loc[256]; memset(loc,0,sizeof loc);
+  Code*c=&W.code[ci]; Frame f; if(codecnt) codecnt[ci]++; V loc[NLOCMAX];
+  if(!cslots){ cslots=calloc(W.ncode,sizeof(uint16_t*)); cnslots=calloc(W.ncode,sizeof(int)); for(int k=0;k<W.ncode;k++) cnslots[k]=-1; }
+  if(cnslots[ci]<0){ uint8_t*cb=W.d+W.codeoff; uint16_t*tmp=malloc(sizeof(uint16_t)*(nloc_total+1)); int n=0; char*seen=calloc(nloc_total+1,1);
+    for(uint8_t*p=c->code;p<c->end;p+=4){ int vi=W.chainvar[(p-cb)/4]-1; if(vi>=0&&W.var[vi].itype==-7){ int s=lslot[W.var[vi].sym]; if(!seen[s]){ seen[s]=1; tmp[n++]=s; } } }
+    cslots[ci]=tmp; cnslots[ci]=n; free(seen); }
+  for(int q=0;q<cnslots[ci];q++) memset(&loc[cslots[ci][q]],0,sizeof(V));
   Inst*ss=g_self,*so=g_other; g_self=self; g_other=other;
   f.self=self; f.other=other; f.loc=loc; f.args=args; f.nargs=nargs; f.evobj=evobj; f.evtype=evtype; f.evsub=evsub;
   int base=sp; vmdepth++;
@@ -115,7 +120,7 @@ static V vm_run(int ci,Inst*self,Inst*other,V*args,int nargs,int evobj,int evtyp
 done:
   while(ne>0){ Env*e=&env[--ne]; free(e->list); }
   g_self=ss; g_other=so; g_frame=savedf; sp=base; cur_cn=sv_cn;
-  for(int i=0;i<256;i++){ if(loc[i].t==T_S) zpush((void*)loc[i].s); else if(loc[i].t==T_A) arr_release(loc[i].a); }
+  for(int q=0;q<cnslots[ci];q++){ V*lv=&loc[cslots[ci][q]]; if(lv->t==T_S) zpush((void*)lv->s); else if(lv->t==T_A) arr_release(lv->a); }
   if(ret.t==T_S){ ret.s=tmps(ret.s); }   /* survive local frees */
   vmdepth--; if(vmdepth==0) gc_flush();
   return ret;

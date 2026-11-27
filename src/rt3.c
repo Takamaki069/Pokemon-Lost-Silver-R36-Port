@@ -103,9 +103,11 @@ static void shaders_init(void){
   }
 }
 static inline uint32_t blend_px(uint32_t dst,int sr,int sg,int sb,int sa){
-  if(sa<=0) return dst; if(sa>=255) return (sr<<16)|(sg<<8)|sb;
-  int dr=(dst>>16)&255,dg=(dst>>8)&255,db=dst&255;
-  dr+=((sr-dr)*sa)/255; dg+=((sg-dg)*sa)/255; db+=((sb-db)*sa)/255; return (dr<<16)|(dg<<8)|db;
+  if(sa<=0) return dst; uint32_t s=((uint32_t)sr<<16)|((uint32_t)sg<<8)|(uint32_t)sb; if(sa>=255) return s;
+  uint32_t a=sa+(sa>>7), na=256-a;
+  uint32_t rb=(((dst&0xFF00FFu)*na+(s&0xFF00FFu)*a)>>8)&0xFF00FFu;
+  uint32_t g=(((dst&0x00FF00u)*na+(s&0x00FF00u)*a)>>8)&0x00FF00u;
+  return rb|g;
 }
 static void draw_img(Sprite*s,int fr,double px,double py,double xs,double ys,double ang,uint32_t col,double alpha,int u0,int v0,int uw,int vh,double ox,double oy){
   if(!s||s->nfr<=0) return; if(fr<0) fr=0; fr%=s->nfr; px-=cam_x; py-=cam_y;
