@@ -133,7 +133,7 @@ static V getvar(Frame*f,int it,int vt,int vidx,double instv,int idx){
   if(vt==0xA0||vt==0xE0){ target=it; if(vt==0xE0&&it>=0) target=it+100000; }
   else target=instv;
   if(target==-6) target=-1;
-  if(vt==0xA0 && (it==-7)) { /* local */ V*s=&f->loc[lslot[vd->sym]]; if(idx>=0&&s->t==T_A) return idx<s->a->n? s->a->v[idx]:U(); return *s; }
+  if(target==-7) { /* local (direct or via stack-instance form) */ V*s=&f->loc[lslot[vd->sym]]; if(idx>=0&&s->t==T_A) return idx<s->a->n? s->a->v[idx]:U(); return *s; }
   if(it==-15 && vt==0xA0){ int k=atoi(vd->name+8); if(!strncmp(vd->name,"argument",8)&&vd->name[8]>='0'&&vd->name[8]<='9') return k<f->nargs? f->args[k]:U(); return U(); }
   if(target==-5 && vt==0xA0){ V*s=&globals[sym]; if(idx>=0&&s->t==T_A) return idx<s->a->n? s->a->v[idx]:U(); return *s; }
   if(b==G_ROOM) return room_const(b);
@@ -153,7 +153,7 @@ static V getvar(Frame*f,int it,int vt,int vidx,double instv,int idx){
 static V* var_slot(Frame*f,int it,int vt,int vidx,double instv){
   VarDef*vd=&W.var[vidx]; int sym=vd->sym; int b=bi_of[sym]; if(b) return NULL;
   double target; if(vt==0xA0||vt==0xE0){ target=it; if(vt==0xE0&&it>=0) target=it+100000; } else target=instv; if(target==-6) target=-1;
-  if(vt==0xA0&&it==-7) return &f->loc[lslot[vd->sym]];
+  if(target==-7) return &f->loc[lslot[vd->sym]];
   if(target==-5) return &globals[sym];
   Inst*list[4]; int n;
   if(vt==0xA0&&it>=0){ n=0; for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->active&&obj_is(insts[i]->obj,it)){ list[n++]=insts[i]; break; } }
@@ -167,7 +167,7 @@ static void setslot(V*s,int idx,V v,int forcearr){
 static void setvar(Frame*f,int it,int vt,int vidx,double instv,int idx,V v){
   VarDef*vd=&W.var[vidx]; static const char*dbgv=(const char*)-1; if(dbgv==(const char*)-1) dbgv=getenv("LS_VAR"); if(dbgv&&!strcmp(vd->name,dbgv)) fprintf(stderr,"set %s it=%d vt=%x inst=%g val=%g in %s\n",vd->name,it,vt,instv,num(v),cur_cn); int sym=vd->sym; int b=bi_of[sym];
   double target; if(vt==0xA0||vt==0xE0){ target=it; if(vt==0xE0&&it>=0) target=it+100000; } else target=instv; if(target==-6) target=-1;
-  if(vt==0xA0&&it==-7){ setslot(&f->loc[lslot[vd->sym]],idx,v,0); return; }
+  if(target==-7){ setslot(&f->loc[lslot[vd->sym]],idx,v,0); return; }
   if(vt==0xA0&&it==-15) return;
   if(target==-5&&vt==0xA0){ setslot(&globals[sym],idx,v,0); return; }
   Inst*list[4096]; int n;

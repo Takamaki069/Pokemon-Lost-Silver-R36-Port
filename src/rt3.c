@@ -22,13 +22,14 @@ static void inst_free_dead(void){
 static void inst_destroy(Inst*in){ if(!in->alive) return; run_event(in,1,0); in->alive=0; }
 static int layer_depth_of_id(Room*r,int instid){ for(int k=0;k<r->nlayers;k++){ Layer*L=&r->layers[k]; if(L->type==2) for(int j=0;j<L->ninst;j++) if(L->inst[j]==instid) return L->depth; } return 0; }
 static int layervis[128];
-static void fallback_music(void);
+static void log_party(const char*tag);
 static void room_enter(int ri){
   Room*r=&W.room[ri];
   for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->active) run_event(insts[i],7,5);
   for(int i=0;i<ninst;i++) if(!insts[i]->pers) insts[i]->alive=0;
   inst_free_dead();
   for(int i=0;i<ninst;i++) insts[i]->active=1;
+  fprintf(stderr,"[room] frame=%u -> %s\n",frame_no,r->name);
   cur_room=ri; for(int k=0;k<r->nlayers&&k<128;k++) layervis[k]=r->layers[k].vis;
   cam_x=cam_y=0; if(r->nviews>0&&r->views[0].en){ cam_x=r->views[0].x; cam_y=r->views[0].y; }
   int cnt=ninst;
@@ -44,7 +45,7 @@ static void room_enter(int ri){
     for(int q=0;q<r->ninst;q++) if(r->inst[q].id==in->id&&r->inst[q].cc>=0){ vm_run(r->inst[q].cc,in,NULL,NULL,0,-1,0,0); break; } }
   if(r->cc>=0){ Inst dummy; memset(&dummy,0,sizeof dummy); dummy.alive=1; dummy.active=1; vm_run(r->cc,&dummy,NULL,NULL,0,-1,0,0); }
   for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->active) run_event(insts[i],7,4);
-  fallback_music();
+  log_party("room-start");
 }
 /* ---------- rendering ---------- */
 typedef struct { int mode; double m[12]; } Shd;   /* mode 0 none,1 matrix,2 clut */

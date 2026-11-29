@@ -63,6 +63,7 @@ int main(int argc,char**argv){
   SDL_AudioSpec want,have; SDL_zero(want); want.freq=44100; want.format=AUDIO_S16SYS; want.channels=2; want.samples=1024; want.callback=audio_cb;
   SDL_AudioDeviceID adev=SDL_OpenAudioDevice(NULL,0,&want,&have,0); if(adev) SDL_PauseAudioDevice(adev,0); else fprintf(stderr,"audio disabled: %s\n",SDL_GetError());
   for(int i=0;i<SDL_NumJoysticks();i++){ SDL_Joystick*j=SDL_JoystickOpen(i); if(j) fprintf(stderr,"joystick %d: %s (%d buttons)\n",i,SDL_JoystickName(j),SDL_JoystickNumButtons(j)); }
+  int prompt=0,psel=0; uint32_t frozen[FBW*FBH];
   unsigned long nframes=0; Uint32 tbase=SDL_GetTicks();
   unsigned long tsum=0,tmax=0; int nfr=0; Uint32 tstart=SDL_GetTicks();
   uint8_t keys[256]; memset(keys,0,256); int bsel=0,bstart=0,holdq=0; Uint32 next=SDL_GetTicks(); int run=1;
@@ -70,19 +71,28 @@ int main(int argc,char**argv){
     SDL_Event e;
     while(SDL_PollEvent(&e)){
       if(e.type==SDL_QUIT) run=0;
+      else if(prompt&&(e.type==SDL_JOYBUTTONDOWN||e.type==SDL_KEYDOWN||e.type==SDL_JOYHATMOTION)){
+        int act=0;
+        if(e.type==SDL_JOYBUTTONDOWN){ int b=e.jbutton.button; act=(b==B_UP||b==B_DOWN||b==B_LEFT||b==B_RIGHT)?1:(b==B_B)?5:(b==B_A||b==B_X)?6:0; }
+        else if(e.type==SDL_JOYHATMOTION){ act=(e.jhat.value&(SDL_HAT_UP|SDL_HAT_DOWN|SDL_HAT_LEFT|SDL_HAT_RIGHT))?1:0; }
+        else if(!e.key.repeat){ SDL_Keycode k=e.key.keysym.sym; act=(k==SDLK_UP||k==SDLK_DOWN||k==SDLK_LEFT||k==SDLK_RIGHT)?1:(k==SDLK_z||k==SDLK_RETURN)?5:(k==SDLK_x||k==SDLK_ESCAPE||k==SDLK_r)?6:0; }
+        if(act==1) psel^=1; else if(act==6) prompt=0; else if(act==5){ if(psel==1) rt_reset_req=1; prompt=0; }
+        if(!prompt) memset(keys,0,256);
+      }
+      else if(prompt&&(e.type==SDL_JOYBUTTONUP||e.type==SDL_KEYUP)){ /* ignore releases while the prompt is open */ }
       else if(e.type==SDL_JOYBUTTONDOWN||e.type==SDL_JOYBUTTONUP){ int d=e.type==SDL_JOYBUTTONDOWN; int b=e.jbutton.button;
         if(b==B_UP) keys[38]=d; else if(b==B_DOWN) keys[40]=d; else if(b==B_LEFT) keys[37]=d; else if(b==B_RIGHT) keys[39]=d;
         else if(b==B_A) keys[88]=d; else if(b==B_B) keys[90]=d;
         else if(b==B_START){ keys[13]=d; bstart=d; } else if(b==B_SELECT){ keys[8]=d; bsel=d; }
-        else if(b==B_X&&d) rt_reset_req=1; }
+        else if(b==B_X&&d){ prompt=1; psel=0; memset(keys,0,256); memcpy(frozen,rt_fb,sizeof frozen); } }
       else if(e.type==SDL_JOYHATMOTION){ int h=e.jhat.value; keys[38]=!!(h&SDL_HAT_UP); keys[40]=!!(h&SDL_HAT_DOWN); keys[37]=!!(h&SDL_HAT_LEFT); keys[39]=!!(h&SDL_HAT_RIGHT); }
       else if(e.type==SDL_KEYDOWN||e.type==SDL_KEYUP){ int d=e.type==SDL_KEYDOWN; if(e.key.repeat) continue;
         switch(e.key.keysym.sym){ case SDLK_UP:keys[38]=d;break; case SDLK_DOWN:keys[40]=d;break; case SDLK_LEFT:keys[37]=d;break; case SDLK_RIGHT:keys[39]=d;break;
           case SDLK_z:keys[90]=d;break; case SDLK_x:keys[88]=d;break; case SDLK_RETURN:keys[13]=d;bstart=d;break; case SDLK_BACKSPACE:keys[8]=d;bsel=d;break;
-          case SDLK_r: if(d) rt_reset_req=1; break; case SDLK_F10: run=0; break; } }
+          case SDLK_r: if(d){ prompt=1; psel=0; memset(keys,0,256); memcpy(frozen,rt_fb,sizeof frozen); } break; case SDLK_F10: run=0; break; } }
     }
     if(bsel&&bstart){ if(++holdq>=QUIT_HOLD) run=0; } else holdq=0;
-    Uint32 t0=SDL_GetTicks(); rt_frame(keys); tsum+=SDL_GetTicks()-t0; if(tmax<SDL_GetTicks()-t0) tmax=SDL_GetTicks()-t0;
+    Uint32 t0=SDL_GetTicks(); if(prompt){ memcpy(rt_fb,frozen,sizeof frozen); rt_prompt_draw(psel); } else rt_frame(keys); tsum+=SDL_GetTicks()-t0; if(tmax<SDL_GetTicks()-t0) tmax=SDL_GetTicks()-t0;
     void*px; int pitch; if(SDL_LockTexture(tex,NULL,&px,&pitch)==0){ for(int y=0;y<FBH;y++) memcpy((uint8_t*)px+y*pitch,&rt_fb[y*FBW],FBW*4); SDL_UnlockTexture(tex); }
     SDL_RenderClear(ren); if(btex){ SDL_RenderCopy(ren,btex,NULL,NULL); SDL_RenderCopy(ren,tex,NULL,&gdst); } else if(GAME_SCALE>0) SDL_RenderCopy(ren,tex,NULL,&gdst); else SDL_RenderCopy(ren,tex,NULL,NULL); SDL_RenderPresent(ren);
     { static int shot=-1,shotf=0; if(shot==-1){ const char*e=getenv("LS_SHOT"); shot=e?atoi(e):0; } if(shot>0&&++shotf==shot){ SDL_Surface*ss=SDL_CreateRGBSurface(0,640,480,32,0xFF0000,0xFF00,0xFF,0xFF000000); SDL_RenderReadPixels(ren,NULL,SDL_PIXELFORMAT_ARGB8888,ss->pixels,ss->pitch); SDL_SaveBMP(ss,"/tmp/shot.bmp"); SDL_FreeSurface(ss); } }

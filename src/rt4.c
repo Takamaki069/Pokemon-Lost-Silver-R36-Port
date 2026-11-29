@@ -124,6 +124,7 @@ static struct{const char*nm;BFn f;} regs[]={
 /* ---------- init / reset / frame ---------- */
 static char gamedir_s[1024];
 static void globals_reset(void){
+  aud_stop_all();
   for(int i=0;i<W.nsym;i++){ if(globals[i].t==T_S) free((void*)globals[i].s); memset(&globals[i],0,sizeof(V)); globals[i].sz=16; }
   for(int i=0;i<ninst;i++) insts[i]->alive=0; inst_free_dead();
   for(int i=0;i<512;i++) dsl[i].used=0;
@@ -144,7 +145,8 @@ int rt_init(const char*dir){
   for(int s=0;s<W.nsym;s++){ for(int b=1;b<=G_MY;b++) if(!strcmp(W.sym[s],bnames[b])){ bi_of[s]=b; break; } }
   int nreg=sizeof regs/sizeof regs[0]; fn_ptr=calloc(W.nfunc,sizeof(BFn)); fn_warned=calloc(W.nfunc,1);
   for(int i=0;i<W.nfunc;i++) for(int k=0;k<nreg;k++) if(!strcmp(W.funcname[i],regs[k].nm)){ fn_ptr[i]=regs[k].f; break; }
-  callsdbg=getenv("LS_CALLS")!=NULL; if(getenv("LS_CODES")) codecnt=calloc(W.ncode,sizeof(int)); vmtrace=getenv("LS_VM"); lslot=calloc(W.nsym+1,sizeof(int)); for(int s=0;s<=W.nsym;s++) lslot[s]=-1; for(int i=0;i<W.nvar;i++) if(W.var[i].itype==-7&&lslot[W.var[i].sym]<0) lslot[W.var[i].sym]=nloc_total++;
+  callsdbg=getenv("LS_CALLS")!=NULL; if(getenv("LS_CODES")) codecnt=calloc(W.ncode,sizeof(int)); vmtrace=getenv("LS_VM"); fn_log=calloc(W.nfunc,1); for(int i=0;i<W.nfunc;i++){ const char*n=W.funcname[i]; if(!strcmp(n,"gml_Script_scrPartyPreset")||!strcmp(n,"gml_Script_pokeClearParty")||!strcmp(n,"gml_Script_scrSlotSwitch")||!strcmp(n,"gml_Script_pokeCreate")||!strcmp(n,"gml_Script_pokeRemove")) fn_log[i]=1; }
+  lslot=calloc(W.nsym+1,sizeof(int)); for(int s=0;s<=W.nsym;s++) lslot[s]=-1; for(int i=0;i<W.nvar;i++) if(W.var[i].itype==-7&&lslot[W.var[i].sym]<0) lslot[W.var[i].sym]=nloc_total++;
   if(nloc_total+1>NLOCMAX){ fprintf(stderr,"too many local names: %d\n",nloc_total); return -1; } for(int s=0;s<=W.nsym;s++) if(lslot[s]<0) lslot[s]=nloc_total; nloc_total++; fprintf(stderr,"locals: %d distinct names\n",nloc_total-1);
   shaders_init(); game_start(); return 0;
 }
@@ -188,3 +190,27 @@ double rt_call_script(const char*name,const char*obj,double*args,int n){
   V r=vm_run(ci,self,NULL,a,n,-1,0,0); return r.t==T_R? r.d:-777;
 }
 void rt_fire_event(const char*obj,int type,int sub){ for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(in->alive&&in->obj>=0&&!strcmp(W.obj[in->obj].name,obj)){ run_event(in,type,sub); return; } } fprintf(stderr,"no instance %s\n",obj); }
+void rt_set_player(double x,double y){ for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(in->alive&&in->obj>=0&&!strcmp(W.obj[in->obj].name,"objPlayer")){ in->x=in->xp=x; in->y=in->yp=y; } } }
+
+/* Reset confirmation overlay, drawn with the game's own font */
+void rt_prompt_draw(int sel){
+  if(nfonts<1) return;
+  uint32_t sc=draw_col; double sa=draw_alpha; int sf=draw_font,sh=draw_halign; double cx=cam_x,cy=cam_y; int ss=cur_shader;
+  cam_x=cam_y=0; cur_shader=-1; draw_alpha=1; draw_halign=0; draw_font=0;
+  draw_col=0x000000; fill_rect(14,38,145,106,0);
+  draw_col=0xFFFFFF; fill_rect(16,40,143,104,0);
+  draw_col=0xFFFFFF; draw_str(24,48,"RESET GAME?",0,0);
+  draw_str(36,70,sel==1?"{":" ",0,0); draw_str(48,70,"YES",0,0);
+  draw_str(36,84,sel==0?"{":" ",0,0); draw_str(48,84,"NO",0,0);
+  draw_col=sc; draw_alpha=sa; draw_font=sf; draw_halign=sh; cam_x=cx; cam_y=cy; cur_shader=ss;
+}
+
+static void log_party(const char*tag){
+  Inst*c=NULL; for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->obj>=0&&!strcmp(W.obj[insts[i]->obj].name,"objCtrl")){ c=insts[i]; break; } if(!c) return;
+  V*pp=NULL; for(int k=0;k<c->nv;k++) if(!strcmp(W.sym[c->vk[k]],"pParty")) pp=&c->vv[k]; if(!pp||pp->t!=T_A) return;
+  fprintf(stderr,"[party-now] %s:",tag);
+  for(int s=1;s<=6&&s<pp->a->n;s++){ V r=pp->a->v[s]; if(r.t!=T_A||r.a->n<9||num(r.a->v[1])==0){ fprintf(stderr," [%d empty]",s); continue; }
+    fprintf(stderr," [%d sp=%g L%g hp=%g%s%s]",s,num(r.a->v[1]),num(r.a->v[6]),num(r.a->v[8]),(r.a->n>44&&num(r.a->v[44])>0)?" egg":"", ""); }
+  fprintf(stderr,"\n");
+}
+void rt_log_party(const char*t){ log_party(t); }

@@ -16,4 +16,6 @@ void aud_setpos(int h,double t);
 void aud_gain(int h,double g);
 int  aud_isplaying(int h);
 int  aud_any(void);
+void aud_stop_all(void);
+void rt_prompt_draw(int sel);
 #endif
