@@ -22,7 +22,7 @@ static void inst_free_dead(void){
 static void inst_destroy(Inst*in){ if(!in->alive) return; run_event(in,1,0); in->alive=0; }
 static int layer_depth_of_id(Room*r,int instid){ for(int k=0;k<r->nlayers;k++){ Layer*L=&r->layers[k]; if(L->type==2) for(int j=0;j<L->ninst;j++) if(L->inst[j]==instid) return L->depth; } return 0; }
 static int layervis[128];
-static void log_party(const char*tag);
+static void log_party(const char*tag); static void stuck_watch(void); static void rumble_watch(void); static void rumble_watch(void);
 static void room_enter(int ri){
   Room*r=&W.room[ri];
   for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->active) run_event(insts[i],7,5);
@@ -217,7 +217,13 @@ static void do_step(void){
   for(int i=0;i<n;i++){ Inst*in=insts[i]; if(in->alive&&in->active) run_event(in,3,0); }
   for(int i=0;i<n;i++){ Inst*in=insts[i]; if(!(in->alive&&in->active)) continue;
     if(in->grav!=0){ in->hs+=in->grav*cos(in->gdir*M_PI/180); in->vs-=in->grav*sin(in->gdir*M_PI/180); set_spd_dir(in); }
-    if(in->hs!=0||in->vs!=0){ in->x+=in->hs; in->y+=in->vs; }
+    in->rev=0;
+    if(in->hs!=0||in->vs!=0){ in->x+=in->hs; in->y+=in->vs;
+      /* GameMaker: built-in movement into a SOLID instance is undone (instance returns to its previous position) */
+      double l1,t1,r1,b1; inst_bbox(in,in->x,in->y,&l1,&t1,&r1,&b1);
+      for(int j=0;j<ninst;j++){ Inst*b=insts[j]; if(b==in||!b->alive||!b->active||!b->solid) continue;
+        double l2,t2,r2,b2; inst_bbox(b,b->x,b->y,&l2,&t2,&r2,&b2);
+        if(l1<r2&&r1>l2&&t1<b2&&b1>t2){ in->rev=1; in->cx=in->x; in->cy=in->y; in->x=in->xp; in->y=in->yp; break; } } }
     Sprite*s=spr_of(in->spr); if(s&&s->nfr>0&&in->isp!=0){ double adv=in->isp*(s->spdtype==1?s->speed:s->speed/60.0); in->ii+=adv;
       if(in->ii>=s->nfr){ in->ii-=s->nfr*floor(in->ii/s->nfr); run_event(in,7,7); } } }
   /* collisions */
@@ -225,7 +231,7 @@ static void do_step(void){
     for(int o=a->obj;o>=0;o=W.obj[o].parent){ EvList*e=&W.obj[o].ev[4];
       for(int k=0;k<e->n;k++){ if(e->e[k].code<0) continue; int target=e->e[k].sub;
         for(int j=0;j<ninst;j++){ Inst*b=insts[j]; if(b==a||!b->alive||!b->active||!obj_is(b->obj,target)) continue;
-          double l1,t1,r1,b1,l2,t2,r2,b2; inst_bbox(a,a->x,a->y,&l1,&t1,&r1,&b1); inst_bbox(b,b->x,b->y,&l2,&t2,&r2,&b2);
+          double l1,t1,r1,b1,l2,t2,r2,b2; inst_bbox(a,a->rev?a->cx:a->x,a->rev?a->cy:a->y,&l1,&t1,&r1,&b1); inst_bbox(b,b->x,b->y,&l2,&t2,&r2,&b2);
           if(l1<r2&&r1>l2&&t1<b2&&b1>t2){ vm_run(e->e[k].code,a,b,NULL,0,o,4,target); if(!a->alive) break; } }
         if(!a->alive) break; }
       if(W.obj[o].parent<0) break; } }

@@ -80,7 +80,10 @@ BF(event_user){ if(g_self) run_event(g_self,7,10+(int)an(a,n,0)); return U(); }
 BF(event_inherited){ Frame*f=g_frame; if(!f||f->evobj<0||!g_self) return U(); int par=W.obj[f->evobj].parent; if(par<0) return U(); int fo; int c=find_event(par,f->evtype,f->evsub,&fo); if(c>=0) vm_run(c,g_self,g_other,NULL,0,fo,f->evtype,f->evsub); return U(); }
 BF(method){ return n>1? a[1]:U(); }
 BF(AtOther){ return R(-2); }
-BF(audio_play_sound){ if(DT()) fprintf(stderr,"audio_play_sound(%g,loop=%g) in %s room=%d\n",an(a,n,0),an(a,n,2),cur_cn,cur_room); return R(aud_play((int)an(a,n,0),an(a,n,2)>0.5,1.0)); }
+static int rumble_req=0; static unsigned rumble_ms=0; static float rumble_str=0;
+static int battle_on(void);
+static void rumble_post(float s,unsigned ms,const char*why){ if(rumble_req&&rumble_str>=s) return; rumble_req=1; rumble_str=s; rumble_ms=ms; fprintf(stderr,"[rumble] frame=%u %s\n",frame_no,why); }
+BF(audio_play_sound){ { int sid=(int)an(a,n,0); if(sid>=0&&sid<W.nsnd&&(!strcmp(W.snd[sid].name,"sndHurt")||!strcmp(W.snd[sid].name,"sndTyphlosion_Hurt"))&&battle_on()) rumble_post(1.0f,300,"hurt-sound"); } if(DT()) fprintf(stderr,"audio_play_sound(%g,loop=%g) in %s room=%d\n",an(a,n,0),an(a,n,2),cur_cn,cur_room); return R(aud_play((int)an(a,n,0),an(a,n,2)>0.5,1.0)); }
 BF(audio_stop_sound){ int h=(int)an(a,n,0); aud_stop(h,h<W.nsnd&&h>=0?1:0); return U(); }
 BF(audio_sound_get_track_position){ return R(aud_pos((int)an(a,n,0))); }
 BF(audio_sound_set_track_position){ aud_setpos((int)an(a,n,0),an(a,n,1)); return U(); }
@@ -122,7 +125,7 @@ static struct{const char*nm;BFn f;} regs[]={
  {"ds_map_add",bf_ds_map_add},{"ds_map_find_value",bf_ds_map_find_value},{"ds_queue_enqueue",bf_ds_queue_enqueue},{"ds_queue_dequeue",bf_ds_queue_dequeue},{"ds_queue_size",bf_ds_queue_size},
 };
 /* ---------- init / reset / frame ---------- */
-static char gamedir_s[1024];
+static char gamedir_s[1024]; static int base_nspr=0;
 static void globals_reset(void){
   aud_stop_all();
   for(int i=0;i<W.nsym;i++){ if(globals[i].t==T_S) free((void*)globals[i].s); memset(&globals[i],0,sizeof(V)); globals[i].sz=16; }
@@ -140,7 +143,7 @@ static void game_start(void){
 }
 int rt_init(const char*dir){
   snprintf(gamedir_s,sizeof gamedir_s,"%s",dir);
-  char p[1100]; snprintf(p,sizeof p,"%s/data.win",dir); if(win_load(p)) return -1;
+  char p[1100]; snprintf(p,sizeof p,"%s/data.win",dir); if(win_load(p)) return -1; base_nspr=W.nspr;
   globals=calloc(W.nsym+1,sizeof(V)); bi_of=calloc(W.nsym+1,sizeof(int));
   for(int s=0;s<W.nsym;s++){ for(int b=1;b<=G_MY;b++) if(!strcmp(W.sym[s],bnames[b])){ bi_of[s]=b; break; } }
   int nreg=sizeof regs/sizeof regs[0]; fn_ptr=calloc(W.nfunc,sizeof(BFn)); fn_warned=calloc(W.nfunc,1);
@@ -155,7 +158,7 @@ void rt_frame(const uint8_t*keys){
   if(rt_reset_req){ rt_reset_req=0; rt_reset(); }
   memcpy(keyprev,keyst,256); memcpy(keyst,keys,256);
   if(cur_room<0) return;
-  do_step();
+  do_step(); stuck_watch(); rumble_watch();
   if(pending_room!=-2){ int r=pending_room; pending_room=-2; if(r>=0&&r<W.nroom) room_enter(r); }
   draw_room();
   memcpy(prevfb,rt_fb,sizeof prevfb);
@@ -214,3 +217,128 @@ static void log_party(const char*tag){
   fprintf(stderr,"\n");
 }
 void rt_log_party(const char*t){ log_party(t); }
+
+/* stuck-input watchdog: player locked (allowInput=0) with no textbox/fade/question/battle alive for ~10 s */
+static int stuck_frames=0, stuck_logged=0;
+static void stuck_watch(void){
+  if(frame_no%30) return; Inst*pl=NULL; int busy=0;
+  for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(!in->alive||in->obj<0) continue; const char*n=W.obj[in->obj].name;
+    if(!strcmp(n,"objPlayer")) pl=in;
+    else if(!strcmp(n,"objTextbox")||!strcmp(n,"objFade")||!strcmp(n,"objQuestion")||!strncmp(n,"objBattle",9)||!strcmp(n,"objMenu")||!strncmp(n,"objParty",8)||!strncmp(n,"objPokedex",10)||!strcmp(n,"objPack")||!strcmp(n,"objPokegear")||!strcmp(n,"objEggAnimation")) busy=1; }
+  if(!pl){ stuck_frames=0; return; }
+  V*ai=find_iv(pl,"allowInput"); int locked=ai&&ai->t==T_R&&ai->d<0.5;
+  int anyalarm=0; for(int k=0;k<12;k++) if(pl->alarm[k]>0) anyalarm=1;
+  if(locked&&!busy&&!anyalarm&&!keyst[0]){ stuck_frames+=30; } else { stuck_frames=0; stuck_logged=0; }
+  if(stuck_frames>=600&&!stuck_logged){ stuck_logged=1;
+    fprintf(stderr,"[stuck?] player locked >10s in %s at (%g,%g): ",cur_room>=0?W.room[cur_room].name:"?",pl->x,pl->y);
+    const char*vars[]={"allowInput","actType","moveByOther","jump","canInteract","SnappedToGrid","NoKey","step","textFeed","scriptAction"};
+    for(int k=0;k<10;k++){ V*v=find_iv(pl,vars[k]); if(v&&v->t==T_R) fprintf(stderr,"%s=%g ",vars[k],v->d); }
+    fprintf(stderr,"| alive:"); int c=0; for(int i=0;i<ninst&&c<25;i++){ Inst*in=insts[i]; if(!in->alive||in->obj<0) continue; const char*n=W.obj[in->obj].name; if(!strcmp(n,"objWall")||!strcmp(n,"objGrass")||!strncmp(n,"objLedge",8)||!strcmp(n,"objWarp")) continue; fprintf(stderr," %s",n); c++; }
+    fprintf(stderr,"\n"); }
+}
+
+/* ===================== save states ===================== */
+typedef struct{uint8_t*d;size_t n,cap;}Buf;
+static void bw(Buf*b,const void*p,size_t n){ if(b->n+n>b->cap){ b->cap=b->cap?b->cap:65536; while(b->cap<b->n+n) b->cap*=2; b->d=realloc(b->d,b->cap);} memcpy(b->d+b->n,p,n); b->n+=n; }
+static void bw32(Buf*b,uint32_t v){ bw(b,&v,4); } static void bwd(Buf*b,double v){ bw(b,&v,8); }
+static void bwV(Buf*b,V v){ uint8_t t=v.t; bw(b,&t,1);
+  if(t==T_R) bwd(b,v.d); else if(t==T_S){ uint32_t l=strlen(v.s); bw32(b,l); bw(b,v.s,l); }
+  else if(t==T_A){ bw32(b,v.a->n); for(int i=0;i<v.a->n;i++) bwV(b,v.a->v[i]); } }
+typedef struct{const uint8_t*d;size_t n,p;int err;}Rd;
+static int rdb(Rd*r,void*o,size_t n){ if(r->p+n>r->n){ r->err=1; memset(o,0,n); return 0; } memcpy(o,r->d+r->p,n); r->p+=n; return 1; }
+static uint32_t rd_u32(Rd*r){ uint32_t v; rdb(r,&v,4); return v; } static double rd_dbl(Rd*r){ double v; rdb(r,&v,8); return v; }
+static void rdV(Rd*r,V*o){ memset(o,0,sizeof(V)); o->sz=16; uint8_t t; if(!rdb(r,&t,1)) return;
+  if(t==T_R){ o->t=T_R; o->d=rd_dbl(r); }
+  else if(t==T_S){ uint32_t l=rd_u32(r); if(l>(1u<<24)||r->err){ r->err=1; return; } char*s=malloc(l+1); rdb(r,s,l); s[l]=0; o->t=T_S; o->s=s; }
+  else if(t==T_A){ uint32_t n=rd_u32(r); if(n>(1u<<24)||r->err){ r->err=1; return; } Arr*a=arr_new(n); a->rc=1; for(uint32_t i=0;i<n&&!r->err;i++) rdV(r,&a->v[i]); o->t=T_A; o->a=a; } }
+#define SAVE_VERSION 3
+static uint32_t save_sig(void){ return (uint32_t)W.size ^ ((uint32_t)W.nsym<<8) ^ ((uint32_t)sizeof(Inst)<<20) ^ SAVE_VERSION; }
+#define HDR_BYTES (8+4+4+4+32+FBW*FBH*4)
+int rt_save_state(const char*path,const uint32_t*thumb){
+  gc_flush(); Buf b={0};
+  bw(&b,"LSSAVE01",8); bw32(&b,SAVE_VERSION); bw32(&b,save_sig()); bw32(&b,(uint32_t)time(0));
+  char rn[32]={0}; if(cur_room>=0) strncpy(rn,W.room[cur_room].name,31); bw(&b,rn,32); bw(&b,thumb,FBW*FBH*4);
+  bw32(&b,W.nsym); for(int s=0;s<W.nsym;s++) bwV(&b,globals[s]);
+  uint32_t cnt=0; for(int i=0;i<ninst;i++) if(insts[i]->alive) cnt++; bw32(&b,cnt);
+  for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(!in->alive) continue; Inst tmp=*in; tmp.vk=NULL; tmp.vv=NULL; bw(&b,&tmp,sizeof tmp);
+    bw32(&b,in->nv); for(int k=0;k<in->nv;k++){ bw32(&b,in->vk[k]); bwV(&b,in->vv[k]); } }
+  bw32(&b,next_id); bw32(&b,(uint32_t)cur_room); bw32(&b,(uint32_t)pending_room); bw32(&b,(uint32_t)vk_key); bw32(&b,(uint32_t)vk_last);
+  bwd(&b,cam_x); bwd(&b,cam_y); bw32(&b,frame_no); bw(&b,&rs,sizeof rs); bw(&b,layervis,sizeof layervis);
+  for(int i=0;i<512;i++){ DSx*d=&dsl[i]; bw32(&b,d->used); if(!d->used) continue; bw32(&b,d->type); bw32(&b,d->n); bw32(&b,d->head);
+    for(int j=0;j<d->n;j++){ bwV(&b,d->v[j]); bwV(&b,d->w[j]); } }
+  bw32(&b,nfonts); bw(&b,fonts,sizeof fonts); bw32(&b,draw_col); bwd(&b,draw_alpha); bw32(&b,(uint32_t)draw_halign); bw32(&b,(uint32_t)draw_font);
+  bw32(&b,(uint32_t)cur_shader); bwd(&b,shader_vo); bw32(&b,(uint32_t)clut_spr);
+  uint32_t extra=W.nspr-base_nspr; bw32(&b,extra);
+  for(uint32_t k=0;k<extra;k++){ Sprite*s=&W.spr[base_nspr+k]; bw32(&b,s->w); bw32(&b,s->h); bw32(&b,(uint32_t)s->ox); bw32(&b,(uint32_t)s->oy); bw(&b,s->own?s->own[0]:NULL,0); 
+    uint32_t has=s->own?1:0; bw32(&b,has); if(has) bw(&b,s->own[0],(size_t)s->w*s->h*4); }
+  uint32_t ab=(uint32_t)aud_state_bytes(); bw32(&b,ab); if(ab){ void*t=malloc(ab); aud_state_get(t); bw(&b,t,ab); free(t); }
+  bw(&b,"END!",4);
+  char tmp[1200]; snprintf(tmp,sizeof tmp,"%s.tmp",path); FILE*f=fopen(tmp,"wb"); if(!f){ free(b.d); return -1; }
+  size_t wr=fwrite(b.d,1,b.n,f); fclose(f); free(b.d); if(wr!=b.n){ remove(tmp); return -1; }
+  return rename(tmp,path)==0?0:-1;
+}
+static uint8_t* slurp(const char*path,size_t*n){ FILE*f=fopen(path,"rb"); if(!f) return NULL; fseek(f,0,SEEK_END); long sz=ftell(f); fseek(f,0,SEEK_SET); if(sz<(long)HDR_BYTES){ fclose(f); return NULL; }
+  uint8_t*d=malloc(sz); if(fread(d,1,sz,f)!=(size_t)sz){ fclose(f); free(d); return NULL; } fclose(f); *n=sz; return d; }
+int rt_slot_info(const char*path,SlotInfo*out,uint32_t*thumb){
+  memset(out,0,sizeof *out); size_t n; uint8_t*d=slurp(path,&n); if(!d) return 0;
+  uint32_t ver,sig,tm; memcpy(&ver,d+8,4); memcpy(&sig,d+12,4); memcpy(&tm,d+16,4);
+  if(memcmp(d,"LSSAVE01",8)||ver!=SAVE_VERSION||sig!=save_sig()){ free(d); return 0; }
+  out->valid=1; out->time=tm; memcpy(out->room,d+20,32); out->room[31]=0; if(thumb) memcpy(thumb,d+52,FBW*FBH*4); free(d); return 1; }
+int rt_load_state(const char*path){
+  size_t n; uint8_t*d=slurp(path,&n); if(!d) return -1;
+  uint32_t ver,sig; memcpy(&ver,d+8,4); memcpy(&sig,d+12,4);
+  if(memcmp(d,"LSSAVE01",8)||ver!=SAVE_VERSION||sig!=save_sig()||memcmp(d+n-4,"END!",4)){ free(d); return -2; }
+  Rd r={d,n,HDR_BYTES,0};
+  /* tear down current state */
+  aud_stop_all();
+  for(int i=0;i<ninst;i++) insts[i]->alive=0; inst_free_dead(); gc_flush();
+  for(int s=0;s<W.nsym;s++){ if(globals[s].t==T_S) free((void*)globals[s].s); memset(&globals[s],0,sizeof(V)); globals[s].sz=16; }
+  for(int i=0;i<512;i++) dsl[i].used=0;
+  /* globals */
+  uint32_t ns=rd_u32(&r); if(ns!=(uint32_t)W.nsym){ free(d); rt_reset(); return -2; }
+  for(int s=0;s<W.nsym&&!r.err;s++) rdV(&r,&globals[s]);
+  uint32_t cnt=rd_u32(&r);
+  for(uint32_t i=0;i<cnt&&!r.err;i++){ Inst*in=calloc(1,sizeof(Inst)); rdb(&r,in,sizeof(Inst)); in->vk=NULL; in->vv=NULL; in->nv=0; in->cap=0; in->alive=1;
+    uint32_t nv=rd_u32(&r); for(uint32_t k=0;k<nv&&!r.err;k++){ uint32_t sym=rd_u32(&r); if(sym>=(uint32_t)W.nsym){ r.err=1; break; } V*slot=ivar(in,(int)sym,1); rdV(&r,slot); }
+    if(ninst==capinst){ capinst=capinst?capinst*2:512; insts=realloc(insts,capinst*sizeof(Inst*)); } insts[ninst++]=in; }
+  next_id=(int)rd_u32(&r); cur_room=(int)rd_u32(&r); pending_room=(int)rd_u32(&r); vk_key=(int)rd_u32(&r); vk_last=(int)rd_u32(&r);
+  cam_x=rd_dbl(&r); cam_y=rd_dbl(&r); frame_no=rd_u32(&r); rdb(&r,&rs,sizeof rs); rdb(&r,layervis,sizeof layervis);
+  for(int i=0;i<512&&!r.err;i++){ DSx*dd=&dsl[i]; memset(dd,0,sizeof *dd); dd->used=rd_u32(&r); if(!dd->used) continue; dd->type=rd_u32(&r); uint32_t cn=rd_u32(&r); dd->head=rd_u32(&r);
+    if(cn>(1u<<22)){ r.err=1; break; } dd->cap=cn?cn:4; dd->v=calloc(dd->cap,sizeof(V)); dd->w=calloc(dd->cap,sizeof(V)); dd->n=cn;
+    for(uint32_t j=0;j<cn&&!r.err;j++){ rdV(&r,&dd->v[j]); rdV(&r,&dd->w[j]); } }
+  nfonts=(int)rd_u32(&r); rdb(&r,fonts,sizeof fonts); draw_col=rd_u32(&r); draw_alpha=rd_dbl(&r); draw_halign=(int)rd_u32(&r); draw_font=(int)rd_u32(&r);
+  cur_shader=(int)rd_u32(&r); shader_vo=rd_dbl(&r); clut_spr=(int)rd_u32(&r);
+  uint32_t extra=rd_u32(&r); if(extra>100000) r.err=1;
+  if(!r.err){ W.spr=realloc(W.spr,sizeof(Sprite)*(base_nspr+extra+256)); spr_cap=256; W.nspr=base_nspr+extra;
+    for(uint32_t k=0;k<extra&&!r.err;k++){ Sprite*s=&W.spr[base_nspr+k]; memset(s,0,sizeof *s); s->name="runtime"; s->w=rd_u32(&r); s->h=rd_u32(&r); s->ox=(int)rd_u32(&r); s->oy=(int)rd_u32(&r);
+      s->mr=s->w-1; s->mb=s->h-1; s->nfr=1; s->speed=1; uint32_t has=rd_u32(&r);
+      if(has){ if((uint64_t)s->w*s->h>(1u<<24)){ r.err=1; break; } s->own=malloc(sizeof(uint32_t*)); s->own[0]=malloc((size_t)s->w*s->h*4); rdb(&r,s->own[0],(size_t)s->w*s->h*4); } } }
+  uint32_t ab=rd_u32(&r); if(ab==aud_state_bytes()&&ab&&!r.err){ void*t=malloc(ab); rdb(&r,t,ab); aud_state_set(t); free(t); } else if(ab&&!r.err){ r.p+=ab; }
+  int err=r.err; free(d);
+  if(err){ fprintf(stderr,"[save] corrupt state, resetting\n"); rt_reset(); return -3; }
+  memset(keyst,0,256); memset(keyprev,0,256); fprintf(stderr,"[save] loaded state: room=%s instances=%d\n",cur_room>=0?W.room[cur_room].name:"?",ninst);
+  return 0;
+}
+void rt_redraw(void){ if(cur_room>=0) draw_room(); memcpy(prevfb,rt_fb,sizeof prevfb); }
+/* ----- generic overlay helpers (game's own font) ----- */
+static uint32_t ui_sc; static double ui_sa; static int ui_sf,ui_sh,ui_ss; static double ui_cx,ui_cy;
+void rt_ui_begin(void){ ui_sc=draw_col; ui_sa=draw_alpha; ui_sf=draw_font; ui_sh=draw_halign; ui_ss=cur_shader; ui_cx=cam_x; ui_cy=cam_y; cam_x=cam_y=0; cur_shader=-1; draw_alpha=1; draw_halign=0; draw_font=0; }
+void rt_ui_end(void){ draw_col=ui_sc; draw_alpha=ui_sa; draw_font=ui_sf; draw_halign=ui_sh; cur_shader=ui_ss; cam_x=ui_cx; cam_y=ui_cy; }
+void rt_ui_box(int x1,int y1,int x2,int y2){ draw_col=0x000000; fill_rect(x1,y1,x2,y2,0); draw_col=0xFFFFFF; fill_rect(x1+2,y1+2,x2-2,y2-2,0); }
+void rt_ui_text(int x,int y,const char*s){ if(nfonts<1) return; draw_col=0xFFFFFF; draw_str(x,y,s,0,0); }
+void rt_ui_thumb(const uint32_t*img,int x,int y){ for(int j=0;j<FBH/2;j++) for(int i=0;i<FBW/2;i++){ int X=x+i,Y=y+j; if(X<0||Y<0||X>=FBW||Y>=FBH) continue; rt_fb[Y*FBW+X]=img[(j*2)*FBW+i*2]; } }
+
+int rt_rumble_take(unsigned*ms,float*strength){ if(!rumble_req) return 0; rumble_req=0; *ms=rumble_ms; *strength=rumble_str; return 1; }
+/* damage monitor: party HP dropping while a battle is on screen */
+static int hp_last=-1;
+static void rumble_watch(void){
+  int battle=0; Inst*c=NULL;
+  for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(!in->alive||in->obj<0) continue; const char*n=W.obj[in->obj].name; if(!strcmp(n,"objBattle")) battle=1; else if(!strcmp(n,"objCtrl")) c=in; }
+  if(!battle||!c){ hp_last=-1; return; }
+  V*pp=find_iv(c,"pParty"); if(!pp||pp->t!=T_A){ hp_last=-1; return; }
+  int sum=0; for(int s=1;s<=6&&s<pp->a->n;s++){ V r=pp->a->v[s]; if(r.t==T_A&&r.a->n>8) sum+=(int)num(r.a->v[8]); }
+  if(hp_last>=0&&sum<hp_last){ float st=(hp_last-sum)>20?1.0f:0.6f; rumble_post(st,(hp_last-sum)>20?350:200,"party-hp-drop"); }
+  hp_last=sum;
+}
+
+static int battle_on(void){ for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(in->alive&&in->obj>=0&&!strcmp(W.obj[in->obj].name,"objBattle")) return 1; } return 0; }

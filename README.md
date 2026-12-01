@@ -1,4 +1,4 @@
-# Pokémon: Re:Lost Silver — R36S / ArkOS (aarch64) port, v6
+# Pokémon: Re:Lost Silver — R36S / ArkOS (aarch64) port, v7
 
 A from-scratch GameMaker Studio 2.3 bytecode runner for `data.win` (SDL2 + libbz2 only).
 
@@ -9,10 +9,19 @@ A from-scratch GameMaker Studio 2.3 bytecode runner for `data.win` (SDL2 + libbz
 
 ## Controls (raw joystick buttons; edit `lostsilver.cfg`)
 D-pad 8/9/10/11 · raw 1 = confirm · raw 0 = cancel · Start 13 · Select 12
-**Start+Select held ~1/3 s = quit · button 2 (X) = reset (asks YES/NO; default NO; raw 1 = confirm, raw 0 or X again = cancel)**
+**Y (raw 3) = Save/Load menu** · **Start+Select held ~1/3 s = quit · button 2 (X) = reset (asks YES/NO; default NO; raw 1 = confirm, raw 0 or X again = cancel)**
 
 ## Config (`lostsilver.cfg`)
 `render=cpu|opengl|vulkan` · `border=1|0` · `border_file=` · `game_scale=2|3` (0 = auto-fill when border=0) · `fps_log=1` (writes perf lines to log.txt)
+
+## Changes in v7
+- **Save/Load (Y button, raw 3):** opens a menu with SAVE / LOAD / CANCEL, 3 slots (date/time + thumbnail), and a YES/NO confirmation.
+  This is separate from the game's own SAVE option (which still says it cannot save). Files are `saves/slotN.sav` next to the binary.
+  Each file is a full snapshot of the running game (rooms, instances, party, variables, music), so loading puts you exactly where you saved.
+  Save files are tied to the game data/engine version; an incompatible file is reported as "LOAD FAILED".
+- **Fixed "stuck" player:** built-in movement into a *solid* instance (ledges, NPCs) is now undone like GameMaker does, instead of leaving the
+  player overlapping it off the 16px grid. `log.txt` also gets a `[stuck?]` line if the player stays locked >10 s with nothing to release it.
+- **Rumble** when one of your Pokemon loses HP in a battle (`rumble=1`, `rumble_strength=0..100` in the cfg).
 
 ## Changes in v6
 Fixed: local variables accessed through the "instance on the stack" form (instance -7) read as empty / dropped writes. This emptied the

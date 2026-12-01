@@ -34,6 +34,9 @@ void aud_stop(int h,int is_snd){ for(int i=0;i<NV;i++) if(vo[i].active&&(is_snd?
 double aud_pos(int h){ for(int i=0;i<NV;i++) if(vo[i].active&&vo[i].h==h){ Clip*c=&clips[vo[i].snd]; return vo[i].pos/c->rate; } return 0; }
 void aud_setpos(int h,double t){ for(int i=0;i<NV;i++) if(vo[i].active&&vo[i].h==h){ Clip*c=&clips[vo[i].snd]; double p=t*c->rate; if(p<0)p=0; if(p>=c->frames) p=0; vo[i].pos=p; } }
 void aud_gain(int h,double g){ for(int i=0;i<NV;i++) if(vo[i].active&&vo[i].h==h) vo[i].gain=g; }
+size_t aud_state_bytes(void){ return sizeof(vo)+sizeof(next_h); }
+void aud_state_get(void*p){ memcpy(p,vo,sizeof vo); memcpy((char*)p+sizeof vo,&next_h,sizeof next_h); }
+void aud_state_set(const void*p){ memcpy(vo,p,sizeof vo); memcpy(&next_h,(const char*)p+sizeof vo,sizeof next_h); for(int i=0;i<NV;i++) if(vo[i].active&&!clip_get(vo[i].snd)) vo[i].active=0; }
 void aud_stop_all(void){ for(int i=0;i<NV;i++) vo[i].active=0; }
 int aud_any(void){ for(int i=0;i<NV;i++) if(vo[i].active) return 1; return 0; }
 int aud_isplaying(int h){ for(int i=0;i<NV;i++) if(vo[i].active&&vo[i].h==h) return 1; return 0; }

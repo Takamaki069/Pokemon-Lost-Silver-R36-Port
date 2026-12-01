@@ -18,4 +18,17 @@ int  aud_isplaying(int h);
 int  aud_any(void);
 void aud_stop_all(void);
 void rt_prompt_draw(int sel);
+#include <stddef.h>
+size_t aud_state_bytes(void); void aud_state_get(void*); void aud_state_set(const void*);
+/* save states */
+typedef struct { int valid; unsigned time; char room[32]; } SlotInfo;
+int  rt_save_state(const char*path,const uint32_t*thumb);
+int  rt_load_state(const char*path);
+int  rt_slot_info(const char*path,SlotInfo*out,uint32_t*thumb);
+void rt_redraw(void);
+int  rt_rumble_take(unsigned*ms,float*strength);
+/* generic overlay drawing with the game's font */
+void rt_ui_begin(void); void rt_ui_end(void);
+void rt_ui_box(int x1,int y1,int x2,int y2); void rt_ui_text(int x,int y,const char*s);
+void rt_ui_thumb(const uint32_t*img,int x,int y);
 #endif
