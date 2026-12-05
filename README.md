@@ -1,3 +1,5 @@
+<img src="Git Banner Art.png" width="1024" height="384">
+
 # Pokémon: Re:Lost Silver — R36S / ArkOS (aarch64) port, v7
 
 A from-scratch GameMaker Studio 2.3 bytecode runner for `data.win` (SDL2 + libbz2 only).
