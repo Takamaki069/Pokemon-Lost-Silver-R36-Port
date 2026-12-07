@@ -165,7 +165,7 @@ void rt_frame(const uint8_t*keys){
 }
 int rt_current_room(void){ return cur_room; }
 const char* rt_room_name(void){ return cur_room>=0?W.room[cur_room].name:"?"; }
-void rt_dump(void){ for(int i=0;i<ninst;i++){ Inst*in=insts[i]; fprintf(stderr,"  inst %d %s x=%g y=%g depth=%d vis=%d act=%d spr=%d\n",in->id,in->obj>=0?W.obj[in->obj].name:"?",in->x,in->y,in->depth,in->vis,in->active,in->spr); } }
+void rt_dump(void){ for(int i=0;i<ninst;i++){ Inst*in=insts[i]; double l,t,rr,b; inst_bbox(in,in->x,in->y,&l,&t,&rr,&b); fprintf(stderr,"  inst %d %s x=%g y=%g depth=%d vis=%d act=%d spr=%d mask=%d xs=%g ys=%g bbox=[%g,%g,%g,%g] solid=%d\n",in->id,in->obj>=0?W.obj[in->obj].name:"?",in->x,in->y,in->depth,in->vis,in->active,in->spr,in->mask,in->xs,in->ys,l,t,rr,b,in->solid); } }
 void rt_codes(void){ if(!codecnt) return; for(int k=0;k<400;k++){ int b=-1; for(int i=0;i<W.ncode;i++) if(codecnt[i]>0&&(b<0||codecnt[i]>codecnt[b])) b=i; if(b<0) break; fprintf(stderr,"  %6d %s\n",codecnt[b],W.code[b].name); codecnt[b]=-codecnt[b]; } }
 void rt_goto_room(int r){ pending_room=r; }
 static void dumpv(V v,int depth){ if(v.t==T_U) printf("undef"); else if(v.t==T_R) printf("%g",v.d); else if(v.t==T_S) printf("\"%s\"",v.s); else { printf("["); for(int i=0;i<v.a->n&&i<64;i++){ if(i) printf(","); dumpv(v.a->v[i],depth+1);} printf("]"); } }
@@ -342,3 +342,5 @@ static void rumble_watch(void){
 }
 
 static int battle_on(void){ for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(in->alive&&in->obj>=0&&!strcmp(W.obj[in->obj].name,"objBattle")) return 1; } return 0; }
+
+void rt_where(char*buf,int n){ snprintf(buf,n,"room=%s frame=%u stage=%s code=%s pc=%d lastcall=%s ninst=%d vmdepth=%d",cur_room>=0?W.room[cur_room].name:"?",frame_no,g_dbg_stage,g_dbg_code,g_dbg_pc,(g_dbg_fn>=0&&g_dbg_fn<W.nfunc)?W.funcname[g_dbg_fn]:"?",ninst,vmdepth); }

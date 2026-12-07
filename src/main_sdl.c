@@ -12,6 +12,8 @@
 #include "../third_party/stb_image.h"
 void aud_set_dir(const char*); void aud_mix(int16_t*o,int n);
 #include "ui.c"
+#include <signal.h>
+#include <execinfo.h>
 /* raw button numbers (defaults from the SONIC.EXE port) */
 static int B_UP=8,B_DOWN=9,B_LEFT=10,B_RIGHT=11,B_SELECT=12,B_START=13,B_A=0,B_B=1,B_X=2,B_Y=3;
 static int SCALE=0; static int FULLSCREEN=1; static int QUIT_HOLD=20; static int VOLUME=100;
@@ -27,6 +29,13 @@ static void cfg_load(const char*path){
     K("scale",SCALE) K("fullscreen",FULLSCREEN) K("quit_hold_frames",QUIT_HOLD) K("volume",VOLUME) }
   fclose(f);
 }
+
+static void crash_handler(int sig){
+  char b[600]; rt_where(b,sizeof b); char o[800]; int n=snprintf(o,sizeof o,"\n[CRASH] signal %d (%s) %s\n",sig,sig==SIGSEGV?"SIGSEGV":sig==SIGBUS?"SIGBUS":sig==SIGABRT?"SIGABRT":sig==SIGFPE?"SIGFPE":"?",b);
+  if(write(2,o,n)<0){} void*bt[32]; int k=backtrace(bt,32); backtrace_symbols_fd(bt,k,2); _exit(128+sig); }
+static void crash_init(void){ static char stk[65536]; stack_t ss; ss.ss_sp=stk; ss.ss_size=sizeof stk; ss.ss_flags=0; sigaltstack(&ss,NULL);
+  struct sigaction sa; memset(&sa,0,sizeof sa); sa.sa_handler=crash_handler; sa.sa_flags=SA_ONSTACK|SA_RESETHAND; sigemptyset(&sa.sa_mask);
+  int sigs[]={SIGSEGV,SIGBUS,SIGABRT,SIGFPE,SIGILL}; for(unsigned i=0;i<sizeof sigs/sizeof sigs[0];i++) sigaction(sigs[i],&sa,NULL); }
 static void audio_cb(void*u,Uint8*s,int len){ aud_mix((int16_t*)s,len/4); if(VOLUME!=100){ int16_t*p=(int16_t*)s; for(int i=0;i<len/2;i++) p[i]=p[i]*VOLUME/100; } }
 int main(int argc,char**argv){
   char exe[1024]; strncpy(exe,argv[0],sizeof exe-1); exe[sizeof exe-1]=0; char*dir=dirname(exe);
@@ -34,6 +43,7 @@ int main(int argc,char**argv){
   if(argc>1) snprintf(gdir,sizeof gdir,"%s",argv[1]);
   else { char t[1200]; snprintf(t,sizeof t,"%s/data.win",gdir); if(access(t,R_OK)){ snprintf(gdir,sizeof gdir,"gamedata"); } }
   char cfg[1200]; snprintf(cfg,sizeof cfg,"%s/lostsilver.cfg",dir); cfg_load(cfg); cfg_load("lostsilver.cfg");
+  crash_init();
   if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_JOYSTICK|SDL_INIT_AUDIO|SDL_INIT_TIMER)<0){ fprintf(stderr,"SDL_Init: %s\n",SDL_GetError()); return 1; }
   if(rt_init(gdir)){ fprintf(stderr,"Could not load game data from '%s' (expecting data.win there)\n",gdir); return 2; }
   aud_set_dir(gdir);
@@ -111,6 +121,7 @@ int main(int argc,char**argv){
     SDL_RenderClear(ren); if(btex){ SDL_RenderCopy(ren,btex,NULL,NULL); SDL_RenderCopy(ren,tex,NULL,&gdst); } else if(GAME_SCALE>0) SDL_RenderCopy(ren,tex,NULL,&gdst); else SDL_RenderCopy(ren,tex,NULL,NULL); SDL_RenderPresent(ren);
     { static int shot=-1,shotf=0; if(shot==-1){ const char*e=getenv("LS_SHOT"); shot=e?atoi(e):0; } if(shot>0&&++shotf==shot){ SDL_Surface*ss=SDL_CreateRGBSurface(0,640,480,32,0xFF0000,0xFF00,0xFF,0xFF000000); SDL_RenderReadPixels(ren,NULL,SDL_PIXELFORMAT_ARGB8888,ss->pixels,ss->pitch); SDL_SaveBMP(ss,"/tmp/shot.bmp"); SDL_FreeSurface(ss); } }
     if(FPS_LOG&&++nfr==300){ Uint32 now2=SDL_GetTicks(); fprintf(stderr,"perf: %.1f fps, game logic+raster avg %.2f ms max %lu ms\n",300000.0/(now2-tstart),tsum/300.0,tmax); nfr=0; tsum=0; tmax=0; tstart=now2; }
+    if(nframes==120&&getenv("LS_CRASHTEST")) *(volatile int*)0=1;
     nframes++; next=tbase+(Uint32)(nframes*1000/60); Uint32 now=SDL_GetTicks(); if((int)(next-now)>0) SDL_Delay(next-now); else if((int)(now-next)>100){ tbase=now; nframes=0; next=now; }
   }
   if(adev) SDL_CloseAudioDevice(adev); SDL_Quit(); return 0;

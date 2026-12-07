@@ -123,7 +123,8 @@ static void bset(Inst*in,int b,int idx,V v){
 /* variable access ------------------------------------------------ */
 typedef struct { Inst*self,*other; V*loc; V*args; int nargs; int evobj,evtype,evsub; } Frame;
 static int dbg_trace=-1; static int DT(void){ if(dbg_trace<0) dbg_trace=getenv("LS_TRACE")!=NULL; return dbg_trace; }
-Frame *g_frame; static const char*cur_cn="";
+Frame *g_frame;
+const char*g_dbg_code=""; int g_dbg_pc=0; const char*g_dbg_stage="init"; int g_dbg_fn=-1; static const char*cur_cn="";
 static const char*cur_cn_dummy;
 static V getvar(Frame*f,int it,int vt,int vidx,double instv,int idx){
   VarDef*vd=&W.var[vidx]; int sym=vd->sym; int b=bi_of[sym];

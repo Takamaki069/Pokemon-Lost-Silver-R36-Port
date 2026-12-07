@@ -1,6 +1,6 @@
 <img src="Git Banner Art.png" width="1024" height="384">
 
-# Pokémon: Re:Lost Silver — R36S / ArkOS (aarch64) port, v7
+# Pokémon: Re:Lost Silver — R36S / ArkOS (aarch64) port, v9
 
 A from-scratch GameMaker Studio 2.3 bytecode runner for `data.win` (SDL2 + libbz2 only).
 
@@ -15,6 +15,14 @@ D-pad 8/9/10/11 · raw 1 = confirm · raw 0 = cancel · Start 13 · Select 12
 
 ## Config (`lostsilver.cfg`)
 `render=cpu|opengl|vulkan` · `border=1|0` · `border_file=` · `game_scale=2|3` (0 = auto-fill when border=0) · `fps_log=1` (writes perf lines to log.txt)
+
+## Changes in v9
+Fixed the cave exit lock (rmSilverCave3): solid warps are entered by bumping into them. Running into a solid instance now stops it (speed 0) as in
+GameMaker, and collision events see both instances' pre-bump positions. Save files from v7+ remain compatible.
+
+## Changes in v8
+Crash reporter: if the game crashes, `log.txt` gets a `[CRASH]` line with the room, frame, engine phase, game script + bytecode position and last function
+called, plus a native backtrace. Please send that line if the game ever exits unexpectedly.
 
 ## Changes in v7
 - **Save/Load (Y button, raw 3):** opens a menu with SAVE / LOAD / CANCEL, 3 slots (date/time + thumbnail), and a YES/NO confirmation.

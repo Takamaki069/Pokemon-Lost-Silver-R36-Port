@@ -29,6 +29,7 @@ static V vm_run(int ci,Inst*self,Inst*other,V*args,int nargs,int evobj,int evtyp
   extern Frame *g_frame; Frame*savedf=g_frame; g_frame=&f; const char*sv_cn=cur_cn; cur_cn=c->name;
   for(;;){
     if((uint8_t*)pc>=c->end) goto done;
+    g_dbg_code=c->name; g_dbg_pc=(int)(pc-code);
     uint32_t w=*pc; int op=w>>24; int t1=(w>>16)&15,t2=(w>>20)&15;
     if(vmtrace&&!strcmp(c->name,vmtrace)) fprintf(stderr,"  %s pc=%ld w=%08x sp=%d\n",c->name,(long)(pc-code),w,sp-base);
     switch(op){
@@ -97,7 +98,7 @@ static V vm_run(int ci,Inst*self,Inst*other,V*args,int nargs,int evobj,int evtyp
     case 0xD9:{
       int fi=W.chainfn[((uint8_t*)(pc+1)-cbase)/4]-1; int argc=w&0xFFFF; V a[32]; if(argc>32) argc=32;
       for(int k=0;k<argc;k++) a[k]=stk[--sp];
-      V r=U(); if(fn_log&&fi>=0&&fn_log[fi]) fprintf(stderr,"[party] frame=%u %s(%g,%g) from %s room=%s\n",frame_no,W.funcname[fi]+11,argc>0?num(a[0]):0,argc>1?num(a[1]):0,c->name,cur_room>=0?W.room[cur_room].name:"?");
+      g_dbg_fn=fi; V r=U(); if(fn_log&&fi>=0&&fn_log[fi]) fprintf(stderr,"[party] frame=%u %s(%g,%g) from %s room=%s\n",frame_no,W.funcname[fi]+11,argc>0?num(a[0]):0,argc>1?num(a[1]):0,c->name,cur_room>=0?W.room[cur_room].name:"?");
       if(callsdbg&&fi>=0) fprintf(stderr,"call %s(%g,%g) from %s\n",W.funcname[fi],argc>0?num(a[0]):0,argc>1?num(a[1]):0,c->name);
       if(fi<0){ fprintf(stderr,"unresolved call in %s\n",c->name); }
       else if(W.funcscript[fi]>=0) r=vm_run(W.funcscript[fi],g_self,g_other,a,argc,evobj,evtype,evsub);
