@@ -1,6 +1,4 @@
-<img src="Git Banner Art.png" width="1024" height="384">
-
-# Pokémon: Re:Lost Silver — R36S / ArkOS (aarch64) port, v9
+# Pokémon: Re:Lost Silver — R36S / ArkOS (aarch64) port, v10
 
 A from-scratch GameMaker Studio 2.3 bytecode runner for `data.win` (SDL2 + libbz2 only).
 
@@ -15,6 +13,13 @@ D-pad 8/9/10/11 · raw 1 = confirm · raw 0 = cancel · Start 13 · Select 12
 
 ## Config (`lostsilver.cfg`)
 `render=cpu|opengl|vulkan` · `border=1|0` · `border_file=` · `game_scale=2|3` (0 = auto-fill when border=0) · `fps_log=1` (writes perf lines to log.txt)
+
+## Changes in v10
+- **rmIlexForest (and any room with >2048 instances):** only the first 2048 instances got their Create event / creation code, so the forest's
+  warps had no destination (sent you to rmStart, where you were then locked) and its scripts had no text. All instances are now set up.
+- **Speed:** per-frame work no longer loops every instance over every key code or does parent-chain lookups; event/"is-a" tables are precomputed,
+  off-screen wall debug draws are skipped, and room loading is linear. Forest steady-state went from ~0.6 to ~0.33 ms/frame on a PC.
+- The trainer-card label `plAYER` (a lowercase typo in the game's own text) now reads `PLAYER`.
 
 ## Changes in v9
 Fixed the cave exit lock (rmSilverCave3): solid warps are entered by bumping into them. Running into a solid instance now stops it (speed 0) as in

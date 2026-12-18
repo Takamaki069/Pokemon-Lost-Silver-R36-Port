@@ -4,8 +4,8 @@ static int find_event(int obj,int type,int sub,int*fobj){
   for(int o=obj;o>=0&&o<W.nobj;o=W.obj[o].parent){ EvList*e=&W.obj[o].ev[type]; for(int k=0;k<e->n;k++) if(e->e[k].sub==sub&&e->e[k].code>=0){ *fobj=o; return e->e[k].code; } if(W.obj[o].parent<0) break; }
   return -1;
 }
-static int run_event(Inst*in,int type,int sub){ int fo; int c=find_event(in->obj,type,sub,&fo); if(c<0) return 0; vm_run(c,in,NULL,NULL,0,fo,type,sub); return 1; }
-static int run_event_other(Inst*in,Inst*oth,int type,int sub){ int fo; int c=find_event(in->obj,type,sub,&fo); if(c<0) return 0; vm_run(c,in,oth,NULL,0,fo,type,sub); return 1; }
+static int run_event(Inst*in,int type,int sub){ if(in->obj<0||(ev_has&&!ev_has[in->obj*15+type])) return 0; int fo; int c=find_event(in->obj,type,sub,&fo); if(c<0) return 0; vm_run(c,in,NULL,NULL,0,fo,type,sub); return 1; }
+static int run_event_other(Inst*in,Inst*oth,int type,int sub){ if(in->obj<0||(ev_has&&!ev_has[in->obj*15+type])) return 0; int fo; int c=find_event(in->obj,type,sub,&fo); if(c<0) return 0; vm_run(c,in,oth,NULL,0,fo,type,sub); return 1; }
 static Inst* inst_new(double x,double y,int obj,int id,int depth){
   Inst*in=calloc(1,sizeof(Inst)); Obj*o=&W.obj[obj];
   in->id=id?id:next_id++; in->obj=obj; in->alive=1; in->active=1; in->x=in->xp=in->xs0=x; in->y=in->yp=in->ys0=y;
@@ -33,17 +33,21 @@ static void room_enter(int ri){
   cur_room=ri; for(int k=0;k<r->nlayers&&k<128;k++) layervis[k]=r->layers[k].vis;
   cam_x=cam_y=0; if(r->nviews>0&&r->views[0].en){ cam_x=r->views[0].x; cam_y=r->views[0].y; }
   int cnt=ninst;
-  Inst*made[2048]; int nm=0;
+  Inst**made=malloc(sizeof(Inst*)*(r->ninst+1)); int*made_ri=malloc(sizeof(int)*(r->ninst+1)); int nm=0;
+  int minid=0x7fffffff,maxid=-1; for(int k=0;k<r->ninst;k++){ if(r->inst[k].id<minid) minid=r->inst[k].id; if(r->inst[k].id>maxid) maxid=r->inst[k].id; }
+  int*dmap=NULL; if(maxid>=minid&&maxid-minid<4000000){ dmap=calloc((size_t)(maxid-minid+1),sizeof(int));
+    for(int k=0;k<r->nlayers;k++){ Layer*L=&r->layers[k]; if(L->type==2) for(int j=0;j<L->ninst;j++){ int id=L->inst[j]; if(id>=minid&&id<=maxid) dmap[id-minid]=L->depth; } } } else { minid=1; maxid=0; }
   for(int k=0;k<r->ninst;k++){ RInst*ri=&r->inst[k];
     if(ri->obj<0||ri->obj>=W.nobj) continue;
     int dup=0; if(W.obj[ri->obj].pers) for(int i=0;i<cnt;i++) if(insts[i]->obj==ri->obj&&insts[i]->alive) dup=1;
     if(dup) continue;
-    Inst*in=inst_new(ri->x,ri->y,ri->obj,ri->id,layer_depth_of_id(r,ri->id));
+    Inst*in=inst_new(ri->x,ri->y,ri->obj,ri->id,(ri->id>=minid&&ri->id<=maxid)?dmap[ri->id-minid]:0);
     in->xs=ri->sx; in->ys=ri->sy; in->ang=ri->rot; in->blend=ri->col&0xFFFFFF; in->alpha=((ri->col>>24)&255)/255.0; if(ri->col==0xFFFFFFFF||ri->col==0) in->alpha=1;
-    if(nm<2048) made[nm++]=in; }
+    made_ri[nm]=k; made[nm++]=in; }
   g_dbg_stage="room_enter:create-events";
   for(int k=0;k<nm;k++){ Inst*in=made[k]; run_event(in,0,0);
-    for(int q=0;q<r->ninst;q++) if(r->inst[q].id==in->id&&r->inst[q].cc>=0){ vm_run(r->inst[q].cc,in,NULL,NULL,0,-1,0,0); break; } }
+    { RInst*ri2=&r->inst[made_ri[k]]; if(ri2->cc>=0) vm_run(ri2->cc,in,NULL,NULL,0,-1,0,0); } }
+  free(made); free(made_ri); free(dmap);
   g_dbg_stage="room_enter:room-creation-code";
   if(r->cc>=0){ Inst dummy; memset(&dummy,0,sizeof dummy); dummy.alive=1; dummy.active=1; vm_run(r->cc,&dummy,NULL,NULL,0,-1,0,0); }
   for(int i=0;i<ninst;i++) if(insts[i]->alive&&insts[i]->active) run_event(insts[i],7,4);
@@ -158,6 +162,7 @@ static int u8dec(const char*s,int*cp,int max){ int n=0; const unsigned char*p=(c
     else if(c>=0xE0&&p[1]&&p[2]){ c=((c&15)<<12)|((p[1]&63)<<6)|(p[2]&63); l=3; } else if(c>=0xC0&&p[1]){ c=((c&31)<<6)|(p[1]&63); l=2; }
     cp[n++]=c; p+=l; } return n; }
 static void draw_str(double x,double y,const char*s,int wrapw,int sepy){
+  if(s&&!strcmp(s,"plAYER")){ s="PLAYER"; if(getenv("LS_TRACE")) fprintf(stderr,"[text] plAYER -> PLAYER\n"); }   /* the game's own trainer-card label has a lowercase typo */
   if(draw_font<0||draw_font>=nfonts) return; Font*f=&fonts[draw_font]; Sprite*sp=spr_of(f->spr); if(!sp) return;
   int lh=sepy>0?sepy:sp->h; int cw=sp->w+f->sep;
   int*cp=malloc(sizeof(int)*(strlen(s)+2)); int N=u8dec(s,cp,(int)strlen(s)+1); int p=0; double cy=y;
@@ -191,7 +196,10 @@ static void draw_room(void){
   for(int i=0;i<FBW*FBH;i++) rt_fb[i]=bg;
   DItem*it=malloc(sizeof(DItem)*(ninst+r->nlayers+4)); int n=0;
   for(int k=0;k<r->nlayers&&k<128;k++){ Layer*L=&r->layers[k]; if(!layervis[k]) continue; if(L->type==4||L->type==1){ it[n].depth=L->depth; it[n].kind=0; it[n].idx=k; it[n].order=k; n++; } }
-  for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(!in->alive||!in->active||!in->vis) continue; it[n].depth=in->depth; it[n].kind=1; it[n].idx=i; it[n].order=i; n++; }
+  static int wall_obj=-2; if(wall_obj==-2){ wall_obj=-1; for(int k=0;k<W.nobj;k++) if(!strcmp(W.obj[k].name,"objWall")) wall_obj=k; }
+  for(int i=0;i<ninst;i++){ Inst*in=insts[i]; if(!in->alive||!in->active||!in->vis) continue;
+    if(in->obj==wall_obj&&(in->x<cam_x-32||in->x>cam_x+FBW+16||in->y<cam_y-32||in->y>cam_y+FBH+16)) continue;   /* wall Draw only paints a debug overlay */
+    it[n].depth=in->depth; it[n].kind=1; it[n].idx=i; it[n].order=i; n++; }
   qsort(it,n,sizeof(DItem),dcmp);
   Inst*save=g_self;
   for(int i=0;i<n;i++){
@@ -214,8 +222,10 @@ static void do_step(void){
   int n=ninst;
   for(int i=0;i<n;i++){ Inst*in=insts[i]; if(in->alive&&in->active){ in->xp=in->x; in->yp=in->y; run_event(in,3,1); } }
   for(int i=0;i<n;i++){ Inst*in=insts[i]; if(!(in->alive&&in->active)) continue; for(int k=0;k<12;k++) if(in->alarm[k]>0){ in->alarm[k]-=1; if(in->alarm[k]<=0){ in->alarm[k]=-1; run_event(in,2,k); if(!in->alive) break; } } }
-  for(int i=0;i<n;i++){ Inst*in=insts[i]; if(!(in->alive&&in->active)) continue;
-    for(int k=1;k<256;k++){ if(keyst[k]) run_event(in,5,k); if(keyst[k]&&!keyprev[k]){ vk_last=k; vk_key=k; run_event(in,9,k); } if(!keyst[k]&&keyprev[k]) run_event(in,10,k); } }
+  { int act[256],na=0; for(int k=1;k<256;k++) if(keyst[k]||keyprev[k]) act[na++]=k;
+    if(na) for(int i=0;i<n;i++){ Inst*in=insts[i]; if(!(in->alive&&in->active)||in->obj<0) continue;
+      if(!(ev_has[in->obj*15+5]||ev_has[in->obj*15+9]||ev_has[in->obj*15+10])) continue;
+      for(int q=0;q<na;q++){ int k=act[q]; if(keyst[k]) run_event(in,5,k); if(keyst[k]&&!keyprev[k]){ vk_last=k; vk_key=k; run_event(in,9,k); } if(!keyst[k]&&keyprev[k]) run_event(in,10,k); } } }
   for(int i=0;i<n;i++){ Inst*in=insts[i]; if(in->alive&&in->active) run_event(in,3,0); }
   for(int i=0;i<n;i++){ Inst*in=insts[i]; if(!(in->alive&&in->active)) continue;
     if(in->grav!=0){ in->hs+=in->grav*cos(in->gdir*M_PI/180); in->vs-=in->grav*sin(in->gdir*M_PI/180); set_spd_dir(in); }
@@ -230,7 +240,7 @@ static void do_step(void){
     Sprite*s=spr_of(in->spr); if(s&&s->nfr>0&&in->isp!=0){ double adv=in->isp*(s->spdtype==1?s->speed:s->speed/60.0); in->ii+=adv;
       if(in->ii>=s->nfr){ in->ii-=s->nfr*floor(in->ii/s->nfr); run_event(in,7,7); } } }
   /* collisions */
-  for(int i=0;i<n;i++){ Inst*a=insts[i]; if(!(a->alive&&a->active)) continue;
+  for(int i=0;i<n;i++){ Inst*a=insts[i]; if(!(a->alive&&a->active)||a->obj<0||!ev_has[a->obj*15+4]) continue;
     for(int o=a->obj;o>=0;o=W.obj[o].parent){ EvList*e=&W.obj[o].ev[4];
       for(int k=0;k<e->n;k++){ if(e->e[k].code<0) continue; int target=e->e[k].sub;
         for(int j=0;j<ninst;j++){ Inst*b=insts[j]; if(b==a||!b->alive||!b->active||!obj_is(b->obj,target)) continue;

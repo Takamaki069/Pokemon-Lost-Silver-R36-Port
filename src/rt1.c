@@ -54,7 +54,9 @@ enum{B_NONE=0,B_X,B_Y,B_XP,B_YP,B_HS,B_VS,B_SPD,B_DIR,B_FRIC,B_GRAV,B_GDIR,B_SPR
 static const char*bnames[]={0,"x","y","xprevious","yprevious","hspeed","vspeed","speed","direction","friction","gravity","gravity_direction","sprite_index","image_index","image_speed","image_xscale","image_yscale","image_angle","image_alpha","image_blend","image_number","visible","solid","depth","persistent","id","object_index","mask_index","alarm","sprite_width","sprite_height","bbox_left","bbox_right","bbox_top","bbox_bottom","xstart","ystart","layer","room","room_width","room_height","room_speed","keyboard_key","keyboard_lastkey","view_camera","application_surface","current_time","fps","argument_count","mouse_x","mouse_y"};
 static int cur_room=-1, pending_room=-2; static int vk_key=0,vk_last=0;
 static double cam_x=0,cam_y=0; static unsigned frame_no=0;
-static int obj_is(int o,int t){ while(o>=0){ if(o==t) return 1; o=W.obj[o].parent; if(o<-1) break; } return 0; }
+static int obj_is_slow(int o,int t){ while(o>=0){ if(o==t) return 1; o=W.obj[o].parent; if(o<-1) break; } return 0; }
+static uint8_t *isa_tab=NULL, *ev_has=NULL;   /* isa_tab[o*nobj+t], ev_has[o*15+type] */
+static inline int obj_is(int o,int t){ if(o<0||t<0) return 0; if(isa_tab&&o<W.nobj&&t<W.nobj) return isa_tab[o*W.nobj+t]; return obj_is_slow(o,t); }
 static Inst* inst_by_id(int id){ for(int i=0;i<ninst;i++) if(insts[i]->id==id && insts[i]->alive) return insts[i]; return NULL; }
 static V* ivar(Inst*in,int sym,int create){
   for(int i=0;i<in->nv;i++) if(in->vk[i]==sym) return &in->vv[i];

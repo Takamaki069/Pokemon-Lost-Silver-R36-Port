@@ -2,6 +2,7 @@
 #include "rt.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <string.h>
 #ifdef AUDIO_THREAD
 #include <pthread.h>
@@ -47,7 +48,7 @@ int main(int argc,char**argv){
     if(f==cf) rt_call_script(cn,"objCtrl",ca,cna);
     if(f==pf) rt_set_player(px_,py_);
     if(f==ef) rt_fire_event(eo,et,es);
-    rt_frame(keys);
+    { static struct timespec t0; static int cnt=0; if(getenv("LS_TIMING")){ if(cnt==0) clock_gettime(CLOCK_MONOTONIC,&t0); } rt_frame(keys); if(getenv("LS_TIMING")&&++cnt==250){ struct timespec t1; clock_gettime(CLOCK_MONOTONIC,&t1); fprintf(stderr,"timing: frames %d-%d avg %.3f ms\n",f-249,f,((t1.tv_sec-t0.tv_sec)*1e3+(t1.tv_nsec-t0.tv_nsec)/1e6)/250); cnt=0; } }
 #ifdef WITH_AUDIO
 #ifndef AUDIO_THREAD
     { static int16_t ab[2048*2]; aud_mix(ab,735); }

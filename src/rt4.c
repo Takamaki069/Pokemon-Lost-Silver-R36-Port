@@ -144,6 +144,9 @@ static void game_start(void){
 int rt_init(const char*dir){
   snprintf(gamedir_s,sizeof gamedir_s,"%s",dir);
   char p[1100]; snprintf(p,sizeof p,"%s/data.win",dir); if(win_load(p)) return -1; base_nspr=W.nspr;
+  { int no=W.nobj; isa_tab=calloc((size_t)no*no,1); ev_has=calloc((size_t)no*15,1);
+    for(int o=0;o<no;o++){ for(int t=0;t<no;t++) isa_tab[o*no+t]=obj_is_slow(o,t);
+      for(int ty=0;ty<15;ty++){ for(int p=o;p>=0&&p<no;p=W.obj[p].parent){ int any=0; for(int k=0;k<W.obj[p].ev[ty].n;k++) if(W.obj[p].ev[ty].e[k].code>=0) any=1; if(any){ ev_has[o*15+ty]=1; break; } if(W.obj[p].parent<0) break; } } } }
   globals=calloc(W.nsym+1,sizeof(V)); bi_of=calloc(W.nsym+1,sizeof(int));
   for(int s=0;s<W.nsym;s++){ for(int b=1;b<=G_MY;b++) if(!strcmp(W.sym[s],bnames[b])){ bi_of[s]=b; break; } }
   int nreg=sizeof regs/sizeof regs[0]; fn_ptr=calloc(W.nfunc,sizeof(BFn)); fn_warned=calloc(W.nfunc,1);
