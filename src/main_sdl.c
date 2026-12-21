@@ -17,12 +17,12 @@ void aud_set_dir(const char*); void aud_mix(int16_t*o,int n);
 /* raw button numbers (defaults from the SONIC.EXE port) */
 static int B_UP=8,B_DOWN=9,B_LEFT=10,B_RIGHT=11,B_SELECT=12,B_START=13,B_A=0,B_B=1,B_X=2,B_Y=3;
 static int SCALE=0; static int FULLSCREEN=1; static int QUIT_HOLD=20; static int VOLUME=100;
-static int RUMBLE=1, RUMBLE_PCT=100; static char RENDER[32]="opengl"; static int BORDER=1; static char BORDER_FILE[256]="border.png"; static int GAME_SCALE=2; static int FPS_LOG=1;
+static int RUMBLE=1, RUMBLE_PCT=100, RUMBLE_DROP=1, RUMBLE_HOP=1; static char RENDER[32]="opengl"; static int BORDER=1; static char BORDER_FILE[256]="border.png"; static int GAME_SCALE=2; static int FPS_LOG=1;
 static void cfg_load(const char*path){
   FILE*f=fopen(path,"r"); if(!f) return; char l[256];
   while(fgets(l,sizeof l,f)){ char*e=strchr(l,'='); if(!e||l[0]=='#') continue; *e=0; int v=atoi(e+1); char*k=l;
     #define K(n,var) if(!strcmp(k,n)) var=v;
-    K("up",B_UP) K("down",B_DOWN) K("left",B_LEFT) K("right",B_RIGHT) K("select",B_SELECT) K("start",B_START) K("a",B_A) K("b",B_B) K("x_reset",B_X) K("y_menu",B_Y) K("rumble",RUMBLE) K("rumble_strength",RUMBLE_PCT)
+    K("up",B_UP) K("down",B_DOWN) K("left",B_LEFT) K("right",B_RIGHT) K("select",B_SELECT) K("start",B_START) K("a",B_A) K("b",B_B) K("x_reset",B_X) K("y_menu",B_Y) K("rumble",RUMBLE) K("rumble_strength",RUMBLE_PCT) K("rumble_drop",RUMBLE_DROP) K("rumble_hop",RUMBLE_HOP)
     if(!strcmp(k,"render")){ char*s=e+1; while(*s==' ')s++; char*n=strpbrk(s,"\r\n #"); if(n)*n=0; snprintf(RENDER,sizeof RENDER,"%s",s); }
     if(!strcmp(k,"border_file")){ char*s=e+1; while(*s==' ')s++; char*n=strpbrk(s,"\r\n #"); if(n)*n=0; snprintf(BORDER_FILE,sizeof BORDER_FILE,"%s",s); }
     K("border",BORDER) K("game_scale",GAME_SCALE) K("fps_log",FPS_LOG)
@@ -45,6 +45,7 @@ int main(int argc,char**argv){
   char cfg[1200]; snprintf(cfg,sizeof cfg,"%s/lostsilver.cfg",dir); cfg_load(cfg); cfg_load("lostsilver.cfg");
   crash_init();
   if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_JOYSTICK|SDL_INIT_AUDIO|SDL_INIT_TIMER)<0){ fprintf(stderr,"SDL_Init: %s\n",SDL_GetError()); return 1; }
+  rt_set_rumble_opts(RUMBLE_DROP,RUMBLE_HOP);
   if(rt_init(gdir)){ fprintf(stderr,"Could not load game data from '%s' (expecting data.win there)\n",gdir); return 2; }
   aud_set_dir(gdir);
   SDL_Window*win=SDL_CreateWindow("Re:Lost Silver",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,FULLSCREEN?SDL_WINDOW_FULLSCREEN_DESKTOP:0);

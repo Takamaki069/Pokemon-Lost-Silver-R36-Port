@@ -28,6 +28,7 @@ int  rt_slot_info(const char*path,SlotInfo*out,uint32_t*thumb);
 void rt_redraw(void);
 int  rt_rumble_take(unsigned*ms,float*strength);
 void rt_where(char*buf,int n);
+void rt_set_rumble_opts(int drop,int hop);
 /* generic overlay drawing with the game's font */
 void rt_ui_begin(void); void rt_ui_end(void);
 void rt_ui_box(int x1,int y1,int x2,int y2); void rt_ui_text(int x,int y,const char*s);

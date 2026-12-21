@@ -82,8 +82,10 @@ BF(method){ return n>1? a[1]:U(); }
 BF(AtOther){ return R(-2); }
 static int rumble_req=0; static unsigned rumble_ms=0; static float rumble_str=0;
 static int battle_on(void);
+static int rum_drop=1,rum_hop=1;
+void rt_set_rumble_opts(int drop,int hop){ rum_drop=drop; rum_hop=hop; }
 static void rumble_post(float s,unsigned ms,const char*why){ if(rumble_req&&rumble_str>=s) return; rumble_req=1; rumble_str=s; rumble_ms=ms; fprintf(stderr,"[rumble] frame=%u %s\n",frame_no,why); }
-BF(audio_play_sound){ { int sid=(int)an(a,n,0); if(sid>=0&&sid<W.nsnd&&(!strcmp(W.snd[sid].name,"sndHurt")||!strcmp(W.snd[sid].name,"sndTyphlosion_Hurt"))&&battle_on()) rumble_post(1.0f,300,"hurt-sound"); } if(DT()) fprintf(stderr,"audio_play_sound(%g,loop=%g) in %s room=%d\n",an(a,n,0),an(a,n,2),cur_cn,cur_room); return R(aud_play((int)an(a,n,0),an(a,n,2)>0.5,1.0)); }
+BF(audio_play_sound){ { int sid=(int)an(a,n,0); if(sid>=0&&sid<W.nsnd){ const char*sn=W.snd[sid].name; if(!strcmp(sn,"sndStrength")){ if(rum_drop) rumble_post(1.0f,600,"drop-landing"); } else if(!strcmp(sn,"sndJump")){ if(rum_hop) rumble_post(0.35f,120,"ledge-hop"); } } if(sid>=0&&sid<W.nsnd&&(!strcmp(W.snd[sid].name,"sndHurt")||!strcmp(W.snd[sid].name,"sndTyphlosion_Hurt"))&&battle_on()) rumble_post(1.0f,300,"hurt-sound"); } if(DT()) fprintf(stderr,"audio_play_sound(%g,loop=%g) in %s room=%d\n",an(a,n,0),an(a,n,2),cur_cn,cur_room); return R(aud_play((int)an(a,n,0),an(a,n,2)>0.5,1.0)); }
 BF(audio_stop_sound){ int h=(int)an(a,n,0); aud_stop(h,h<W.nsnd&&h>=0?1:0); return U(); }
 BF(audio_sound_get_track_position){ return R(aud_pos((int)an(a,n,0))); }
 BF(audio_sound_set_track_position){ aud_setpos((int)an(a,n,0),an(a,n,1)); return U(); }
