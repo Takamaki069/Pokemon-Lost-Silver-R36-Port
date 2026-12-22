@@ -263,6 +263,7 @@ Further fixes and compatibility improvements are planned as testing continues.
   - [Original Game Download](https://www.mediafire.com/file/6eaygo0wqet0af5/ReLostSilver_1.3.3.zip/file)
   - [YouTube Channel](https://www.youtube.com/@ReiddMaxwell)
 - **GameMaker Studio 2.3** — Original game engine and bytecode format.
+- **AI Assistance** — Coding Assist (Claude) Art Assistance (ChatGPT).
 
 ## Disclaimer
 
