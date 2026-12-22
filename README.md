@@ -15,7 +15,7 @@ The port runs the original `data.win` directly using a custom bytecode interpret
 - Configurable game scaling and border support.
 - Custom save/load system with three save slots.
 - Controller-based controls and reset functionality.
-- Rumble support for Pokémon battles.
+- Rumble support.
 - Crash reporting and diagnostic logging.
 - Performance logging for troubleshooting.
 
@@ -122,7 +122,7 @@ The `lostsilver.cfg` file contains the port's configurable options.
 | `border_file` | File path | Specifies the border image. |
 | `game_scale` | `2`, `3` | Sets the game scaling factor. |
 | `game_scale` | `0` | Automatically fills the available screen area when `border=0`. |
-| `fps_log` | `1` | Enables performance logging in `log.txt`. |
+| `fps_log` | `0` | Enables performance logging in `log.txt`. |
 | `rumble` | `1` | Enables controller rumble. |
 | `rumble_strength` | `0–100` | Adjusts rumble intensity. |
 
@@ -181,6 +181,15 @@ If you encounter a crash, please include the `[CRASH]` entry from `log.txt` when
 
 ## Changelog
 
+### v11
+- Rumble: strong buzz on the landing sound when you drop into an area (`rumble_drop`), light pulse when you hop a ledge (`rumble_hop`).
+
+### v10
+- Fixed an instance limit bug affecting `rmIlexForest` and rooms with over 2048 instances. Previously, excess instances missed their creation code, breaking warp destinations and script text. All instances are now properly initialized.
+- The trainer-card label `plAYER` (a lowercase typo in the game's own text) now reads `PLAYER`.
+- Performance: per-frame work no longer loops every instance over every key code or does parent-chain lookups; event/"is-a" tables are precomputed,
+off-screen wall debug draws are skipped, and room loading is linear.
+
 ### v9
 - Fixed the cave exit lock in `rmSilverCave3`.
 - Solid warps can now be entered by bumping into them.
@@ -238,8 +247,8 @@ If you encounter a crash, please include the `[CRASH]` entry from `log.txt` when
 
 ## Project Status
 
-**Version:** v9  
-**Status:** 🟡 Beta Testing
+**Version:** v11  
+**Status:** 🟡 Final Testing
 
 The port is currently in beta testing. The core engine and gameplay are functional, but some known issues involving room transitions and warp points are still being investigated and addressed.
 
