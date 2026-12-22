@@ -106,11 +106,9 @@ The following controls use raw joystick button numbers.
 | Start & Select (Hold) | Exit |
 
 
-### Additional Controls
+### Reset Game:
 
-- **Save/Load:** Press Y to open the custom Save/Load menu.
-- **Reset:** Press X to open a YES/NO confirmation prompt. The default selection is NO. Confirm with raw button 1; cancel with raw button 0 or X again.
-- **Quit:** Hold Start + Select for approximately one-third of a second.
+- **Reset:** Press X to open a YES/NO confirmation prompt. The default selection is NO. Confirm with A; cancel with B or X again.
 
 ## Configuration
 
