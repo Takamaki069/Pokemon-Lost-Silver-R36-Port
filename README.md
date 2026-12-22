@@ -11,13 +11,12 @@ The port runs the original `data.win` directly using a custom bytecode interpret
 - Custom GameMaker Studio 2.3 bytecode interpreter.
 - Native ARM64 Linux implementation.
 - SDL2-based rendering and audio.
-- CPU, OpenGL and Vulkan rendering options.
+- CPU, OpenGL and Vulkan (Vulkan not currently implemented) rendering options.
 - Configurable game scaling and border support.
 - Custom save/load system with three save slots.
 - Controller-based controls and reset functionality.
 - Rumble support.
-- Crash reporting and diagnostic logging.
-- Performance logging for troubleshooting.
+- Crash & Performance logs for reporting and diagnostic logging.
 
 ## Compatibility
 
@@ -127,6 +126,8 @@ The `lostsilver.cfg` file contains the port's configurable options.
 | `fps_log` | `0` | Enables performance logging in `log.txt`. |
 | `rumble` | `1` | Enables controller rumble. |
 | `rumble_strength` | `0–100` | Adjusts rumble intensity. |
+| `rumble_drop` | `1` | Toggle rumble when falling into an area |
+| `rumble_hop` | `1` | Toggle rumble when hopping over a fence |
 
 ## Save System
 
