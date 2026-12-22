@@ -98,12 +98,14 @@ The following controls use raw joystick button numbers.
 | Input | Function |
 |---|---|
 | D-pad | Movement |
-| Raw button 1 | Confirm |
-| Raw button 0 | Cancel |
-| Start (13) | Start |
-| Select (12) | Select |
-| Y (raw 3) | Open custom Save/Load menu |
-| X (raw 2) | Reset game |
+| A | Confirm |
+| B | Cancel |
+| Y | Open custom Save/Load menu |
+| X | Reset game |
+| Start | Start |
+| Select | Select |
+| Start & Select (Hold) | Exit |
+
 
 ### Additional Controls
 
