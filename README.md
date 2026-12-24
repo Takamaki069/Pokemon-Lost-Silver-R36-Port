@@ -22,8 +22,8 @@ The port runs the original `data.win` directly using a custom bytecode interpret
 
 | Hardware | Operating System | Status |
 |---|---|---|
-| R36S | (d)Ark4Clone / dArkOSen | ✅ Tested |
-| R36H Pro Max | (d)Ark4Clone / dArkOSen | ✅ Tested |
+| R36S | (d)Ark4Clone / dArkOSen / DavOS | ✅ Tested |
+| R36H Pro Max | (d)Ark4Clone / dArkOSen / DavOS | ✅ Tested |
 | Other RK3326-based handhelds | Compatible ArkOS / dArkOS variants | Untested |
 
 Compatibility with other RK3326-based handhelds may vary depending on their hardware and operating system.
