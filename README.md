@@ -36,7 +36,7 @@ This port requires the original **Pokémon: ReLost Silver v1.3.3**, created by *
 
 You must download the original game and extract the required files before using this port.
 
-- **Game download:** [Pokémon: ReLost Silver v1.3.3](https://www.mediafire.com/file/6eaygo0wqet0af5/ReLostSilver_1.3.3.zip/file)
+- **Game download:** [Pokémon: ReLost Silver v1.3.3](https://www.youtube.com/watch?v=I40AoP7FiY4)
 - **Original creator:** [Reidd Maxwell – YouTube](https://www.youtube.com/@ReiddMaxwell)
 
 The original game files are not included with this port and must be supplied separately.
@@ -255,7 +255,7 @@ off-screen wall debug draws are skipped, and room loading is linear.
 
 - **AnubisWithCoffee** — ARM64 port development and custom GameMaker Studio 2.3 bytecode runner.
 - **Reidd Maxwell** — Original creator of *Pokémon: ReLost Silver v1.3.3*.
-  - [Original Game Download](https://www.mediafire.com/file/6eaygo0wqet0af5/ReLostSilver_1.3.3.zip/file)
+  - [Original Game Download](https://www.youtube.com/watch?v=I40AoP7FiY4)
   - [YouTube Channel](https://www.youtube.com/@ReiddMaxwell)
 - **GameMaker Studio 2.3** — Original game engine and bytecode format.
 - **AI Assistance** — Coding Assist (Claude) Art Assistance (ChatGPT).
