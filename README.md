@@ -249,11 +249,7 @@ off-screen wall debug draws are skipped, and room loading is linear.
 ## Project Status
 
 **Version:** v11  
-**Status:** 🟡 Final Testing
-
-The port is currently in beta testing. The core engine and gameplay are functional, but some known issues involving room transitions and warp points are still being investigated and addressed.
-
-Further fixes and compatibility improvements are planned as testing continues.
+**Status:** Release 1!
 
 ## Credits
 
